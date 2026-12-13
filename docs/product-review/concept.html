@@ -1,0 +1,804 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sticker Smith · Orbit Club review demo</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      --ink: #202344;
+      --violet: #5844c9;
+      --mist: #f2f3fb;
+      --rule: #dedfed;
+      --green: #15705e;
+      --soft: #60637c;
+      --peach: #ff9563;
+      color: var(--ink);
+      font:
+        15px/1.5 "Avenir Next",
+        "Segoe UI",
+        system-ui,
+        sans-serif;
+    }
+    body {
+      margin: 0;
+      background: var(--mist);
+    }
+    button,
+    select {
+      font: inherit;
+      color: inherit;
+      background: white;
+      cursor: pointer;
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      font-weight: 600;
+      padding: 8px 13px;
+    }
+    button:hover,
+    select:hover {
+      border-color: var(--violet);
+      color: var(--violet);
+    }
+    :focus-visible {
+      outline: 3px solid #e37129;
+      outline-offset: 3px;
+    }
+    b,
+    strong,
+    h1,
+    h2 {
+      font-weight: 750;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(24px, 4vw, 35px);
+      line-height: 1.14;
+      letter-spacing: -1.1px;
+    }
+    h2 {
+      font-size: 19px;
+      letter-spacing: -0.35px;
+    }
+    small,
+    .small {
+      font-size: 13px;
+      color: var(--soft);
+    }
+    header,
+    .row,
+    .bar,
+    nav,
+    .pick,
+    .stats {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    header,
+    .bar,
+    .stats {
+      justify-content: space-between;
+    }
+    header {
+      border-bottom: 1px solid var(--rule);
+      background: white;
+      padding: 12px 4%;
+    }
+    .brand {
+      letter-spacing: -0.65px;
+      font-size: 18px;
+      font-weight: 800;
+    }
+    .brand svg {
+      width: 32px;
+      height: 32px;
+    }
+    header button,
+    .link {
+      padding: 4px;
+      border: 0;
+      color: var(--violet);
+      background: transparent;
+      font-size: 13px;
+    }
+    main {
+      max-width: 1240px;
+      margin: auto;
+      padding: clamp(14px, 3.5vw, 42px);
+    }
+    .title {
+      margin: 0 0 24px;
+      gap: 16px;
+    }
+    .title p {
+      margin-top: 6px;
+      color: var(--soft);
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(270px, 31%);
+      gap: 22px;
+      align-items: start;
+    }
+    aside {
+      background: white;
+      border: 1px solid var(--rule);
+      border-radius: 16px;
+      padding: 19px;
+      display: grid;
+      gap: 14px;
+    }
+    nav {
+      gap: 19px;
+      border-bottom: 1px solid #cdd0e3;
+      margin-bottom: 17px;
+    }
+    nav button {
+      border: 0;
+      border-radius: 0;
+      border-bottom: 3px solid transparent;
+      background: none;
+      padding: 7px 0 10px;
+      font-size: 14px;
+      color: var(--soft);
+    }
+    nav [aria-pressed="true"] {
+      border-color: var(--violet);
+      color: var(--violet);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .tile {
+      padding: 5px;
+      text-align: left;
+      min-width: 0;
+      position: relative;
+      border-radius: 13px;
+      overflow: hidden;
+    }
+    .tile[aria-pressed="true"] {
+      outline: 2px solid var(--violet);
+      outline-offset: 0;
+      border-color: transparent;
+    }
+    .art {
+      display: grid;
+      place-items: center;
+      border-radius: 9px;
+      background: var(--paper);
+    }
+    .art svg {
+      width: 92%;
+      display: block;
+      max-width: 196px;
+      filter: drop-shadow(0 3px 1px #30296420);
+    }
+    .tile .caption {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      padding: 9px 5px 6px;
+      gap: 3px;
+    }
+    .caption b {
+      font-weight: 600;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .caption em {
+      font: 16px/1.4 system-ui;
+    }
+    .marker {
+      position: absolute;
+      right: 10px;
+      top: 10px;
+      border-radius: 50%;
+      width: 12px;
+      height: 12px;
+      background: var(--peach);
+      border: 2px solid white;
+      box-shadow: 0 0 0 1px #963e1780;
+    }
+    .legend {
+      display: inline-block;
+      position: static;
+      width: 9px;
+      height: 9px;
+      border: 0;
+      margin: 0 4px 0 1px;
+    }
+    .primary {
+      background: var(--violet);
+      border-color: var(--violet);
+      color: white;
+    }
+    .primary:hover {
+      background: #43339d;
+      color: white;
+    }
+    .primary:disabled {
+      background: #e6e7f0;
+      border-color: transparent;
+      color: #686b80;
+      cursor: default;
+    }
+    .pick {
+      gap: 8px;
+    }
+    .pick button {
+      font-size: 24px;
+      line-height: 1.45;
+      flex: 1;
+      padding: 6px;
+      position: relative;
+    }
+    .pick [aria-pressed="true"] {
+      border-color: var(--violet);
+      background: #efedff;
+      box-shadow: inset 0 0 0 1px var(--violet);
+    }
+    .stats {
+      margin: 17px 0 8px;
+      gap: 4px;
+    }
+    .foot {
+      border-top: 1px solid var(--rule);
+      margin-top: 26px;
+      padding-top: 16px;
+    }
+    .good {
+      color: var(--green);
+    }
+    .status {
+      min-height: 22px;
+    }
+    dialog {
+      border: 1px solid var(--rule);
+      color: var(--ink);
+      width: min(460px, 95%);
+      border-radius: 16px;
+      padding: 24px;
+    }
+    dialog::backdrop {
+      background: #12133764;
+    }
+    dialog p,
+    dialog ul {
+      margin: 12px 0;
+    }
+    ul {
+      padding-left: 20px;
+    }
+    li {
+      padding-bottom: 5px;
+    }
+    .notice {
+      padding: 13px;
+      background: #fff2dc;
+      border-radius: 9px;
+      font-size: 14px;
+      margin: 15px 0;
+    }
+    @media (max-width: 1000px) {
+      .grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .layout {
+        gap: 15px;
+      }
+      main {
+        padding: 22px;
+      }
+    }
+    @media (max-width: 790px) {
+      .grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .layout {
+        grid-template-columns: minmax(0, 1fr) 255px;
+      }
+      aside {
+        padding: 14px;
+      }
+      nav {
+        gap: 11px;
+      }
+    }
+    @media (min-width: 685px) and (max-width: 790px) {
+      .grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+      }
+    }
+    @media (max-width: 610px) {
+      .layout {
+        display: flex;
+        flex-direction: column;
+      }
+      section,
+      aside {
+        width: 100%;
+      }
+      main {
+        padding: 16px;
+      }
+      aside {
+        order: -1;
+        gap: 10px;
+        grid-template-columns: minmax(60px, 30%) 1fr;
+        align-items: center;
+      }
+      aside > * {
+        grid-column: 1/-1;
+      }
+      aside .art {
+        grid-column: 1;
+        grid-row: 2/4;
+      }
+      aside .hint,
+      aside .pick {
+        grid-column: 2;
+      }
+      .pick {
+        gap: 4px;
+      }
+      .pick button {
+        font-size: 20px;
+        padding: 4px;
+      }
+      .title {
+        margin-bottom: 14px;
+      }
+      .title .row {
+        width: 100%;
+      }
+      .title select,
+      .title button {
+        flex: 1;
+        padding: 8px;
+      }
+      header small {
+        display: none;
+      }
+    }
+  </style>
+  <header>
+    <div class="row brand">
+      <svg viewBox="0 0 36 36" aria-hidden="true">
+        <path d="M4 16A14 14 0 1 1 24 31Q8 34 4 16" fill="#5844c9" />
+        <path
+          d="M12 12q2 6 5 0m4 0q2 6 5 0M11 21q7 7 14-1"
+          fill="none"
+          stroke="white"
+          stroke-width="2.3"
+          stroke-linecap="round"
+        />
+        <path d="M19 32q-1-11 12-10Z" fill="#ff9563" /></svg
+      >Sticker Smith
+    </div>
+    <div class="row">
+      <small>Interactive concept · sample data only</small
+      ><button id="reset">Restart demo</button>
+    </div>
+  </header>
+  <main>
+    <div class="bar title">
+      <div>
+        <h1>Orbit Club</h1>
+        <p id="summary"></p>
+      </div>
+      <div class="row">
+        <select id="target" aria-label="Destination">
+          <option>Telegram</option>
+          <option>Discord</option>
+          <option>WhatsApp</option></select
+        ><button id="review" class="primary">Review update</button>
+      </div>
+    </div>
+    <div class="layout">
+      <section aria-label="Pack contents">
+        <nav aria-label="Filter stickers">
+          <button id="all">All 8</button><button id="pending"></button>
+        </nav>
+        <div class="grid" id="grid"></div>
+        <div class="stats small">
+          <span><i class="marker legend"></i> Check the suggested emoji</span
+          ><button class="link" id="undo">Undo last edit</button>
+        </div>
+        <p class="small status good" aria-live="polite" id="status"></p>
+      </section>
+      <aside aria-label="Review selected sticker">
+        <div class="bar">
+          <h2 id="filename"></h2>
+          <span class="small" id="counter"></span>
+        </div>
+        <div id="detail" class="art"></div>
+        <div class="hint">
+          <b id="label"></b>
+          <p class="small" id="reason"></p>
+        </div>
+        <div class="pick" id="choices"></div>
+        <button id="accept" class="primary"></button>
+        <div class="bar small">
+          <span id="format"></span
+          ><button id="next" class="link">Skip for now</button>
+        </div>
+      </aside>
+    </div>
+    <p class="foot small">
+      Demo only. Try reviewing the three suggestions, then compare destinations.
+      All artwork, suggestions and service responses are examples. Nothing
+      leaves this page.
+    </p>
+  </main>
+  <dialog id="plan" aria-labelledby="planTitle">
+    <h2 id="planTitle"></h2>
+    <div id="body"></div>
+    <div class="bar">
+      <button id="back">Back to pack</button
+      ><button class="primary" id="confirm"></button>
+    </div>
+  </dialog>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const items = [
+      [
+        "Glow",
+        "star",
+        "#ffd35a",
+        "#fff1cd",
+        ["🤩", "⭐", "✨"],
+        "glow.mp4",
+        "Starry-eyed grin",
+      ],
+      [
+        "Orbit",
+        "ring",
+        "#ff896f",
+        "#ffe6e0",
+        ["🪐", "😉", "💫"],
+        "orbit.mp4",
+        "Planet with a wink",
+      ],
+      [
+        "Doze",
+        "moon",
+        "#b19afa",
+        "#ece6ff",
+        ["😴", "🥱", "🌙"],
+        "doze.mp4",
+        "Eyes closed",
+      ],
+      [
+        "Blush",
+        "cloud",
+        "#ffb2cc",
+        "#ffe6ed",
+        ["🥰", "😊", "💗"],
+        "blush.mp4",
+        "Pink cheeks",
+      ],
+      [
+        "Fizz",
+        "sun",
+        "#ffab41",
+        "#fff0d8",
+        ["😆", "☀️", "🥳"],
+        "fizz.mp4",
+        "Laughing face",
+      ],
+      [
+        "Oops",
+        "ghost",
+        "#8bdfd4",
+        "#d7f6f1",
+        ["😳", "👻", "😮"],
+        "oops.mp4",
+        "Surprised face",
+      ],
+      [
+        "Chill",
+        "ring",
+        "#82b7ff",
+        "#deebff",
+        ["😎", "🪐", "🆒"],
+        "chill.mp4",
+        "Sunglasses",
+      ],
+      [
+        "Wish",
+        "star",
+        "#ff95ae",
+        "#f8e0f1",
+        ["💫", "💖", "😉"],
+        "wish.mp4",
+        "Winking star",
+      ],
+    ];
+    const shapes = {
+      star: "M80 19Q87 15 92 29L104 54L134 59Q150 63 139 76L116 98L120 128Q122 144 107 137L80 123L52 137Q37 142 40 126L44 98L21 75Q11 61 26 59L56 54L70 26Q73 19 80 19Z",
+      ring: "M80 30a51 51 0 1 1 0 102a51 51 0 1 1 0-102",
+      moon: "M106 21Q70 39 99 63Q118 75 139 64C151 123 79 158 39 120C-6 77 39 6 106 21Z",
+      cloud:
+        "M45 126C5 125 3 73 32 66C27 35 66 15 90 40C109 23 139 47 129 72C159 89 139 125 116 123Q95 142 75 126Q59 138 45 126Z",
+      ghost:
+        "M29 82C29 6 131 6 131 82L137 127Q131 144 115 130Q107 121 98 132Q83 147 68 131Q59 124 49 133Q15 150 29 82Z",
+      sun: "M80 10L94 31L118 20L119 45L146 50L130 73L150 94L125 104L130 133L102 125L88 149L70 129L44 142L41 116L14 111L29 88L10 68L36 56L31 30L60 37Z",
+    };
+    function art(i) {
+      const [, type, color] = items[i],
+        face = i === 2 ? "translate(-12 17)" : "";
+      const eyes = [
+        '<path d="M50 62l11 14m-12-1 13-13m35 0 14 14m-14 0 14-14"/>',
+        '<ellipse cx="58" cy="67" rx="3" ry="7"/><path d="M95 68q6-10 14 0"/>',
+        '<path d="M49 68q7 9 14 0m30 0q7 9 14 0"/>',
+        '<path d="M49 74q6-15 15 0m32 0q6-15 15 0"/>',
+        '<path d="M47 61l14 8-14 6m65-14-14 8 14 6"/>',
+        '<ellipse cx="57" cy="68" rx="6" ry="10" fill="white"/><ellipse cx="102" cy="68" rx="6" ry="10" fill="white"/>',
+        '<path d="M41 59h78l-4 19q-17 10-28-1l-7-12-7 12q-11 11-28 1Z"/><path d="M56 65l-5 7m54-7-5 7" stroke="white" stroke-width="3"/>',
+        '<path d="M47 70l14-1"/><ellipse cx="101" cy="69" rx="4" ry="7"/>',
+      ][i];
+      const mouth =
+        i === 5 || i === 2
+          ? '<ellipse cx="79" cy="90" rx="6" ry="8"/>'
+          : i === 0 || i === 4
+            ? '<path d="M64 83Q80 88 96 83C95 113 65 113 64 83Z"/><path d="M73 97q7-5 14 0" stroke="#ff91a0"/>'
+            : '<path d="M70 87q10 13 20-1" fill="none"/>';
+      const orbit =
+        type === "ring"
+          ? '<path d="M28 87C-34 133 171 94 133 69Q155 67 150 83C136 121 2 141 12 105Q13 94 28 87" fill="#fff2ba" stroke-width="3"/>'
+          : "";
+      const sparkle =
+        '<path d="M23 22v16m-8-8h16m107 85v17m-8-8h16" stroke-width="4"/>';
+      return (
+        '<svg viewBox="0 0 160 160" aria-hidden="true"><g stroke="#252039" stroke-linejoin="round" stroke-linecap="round" stroke-width="5" fill="#252039" transform="rotate(' +
+        (i % 2 ? 7 : -7) +
+        ' 80 80)"><path d="' +
+        shapes[type] +
+        '" stroke="white" stroke-width="14"/><path d="' +
+        shapes[type] +
+        '" fill="' +
+        color +
+        '"/><g transform="' +
+        face +
+        '"><path d="M44 84h10m50 0h10" stroke="#cc4461" stroke-width="7" opacity=".54"/>' +
+        eyes +
+        mouth +
+        "</g>" +
+        orbit +
+        sparkle +
+        "</g></svg>"
+      );
+    }
+    let saved, current, pick, filter, historyStack, kept;
+    const pending = () =>
+      items.flatMap((_, i) => (saved[i] === null ? [i] : []));
+    function reset() {
+      saved = items.map((x, i) => ([0, 2, 5].includes(i) ? null : x[4][0]));
+      historyStack = [];
+      kept = false;
+      $("target").selectedIndex = 0;
+      filter = false;
+      select(0);
+      $("status").textContent = "";
+    }
+    function select(i) {
+      current = i;
+      pick = saved[i] || items[i][4][0];
+      render();
+    }
+    function render() {
+      const left = pending(),
+        d = $("target").value;
+      if (!left.length) filter = false;
+      $("next").hidden = left.length === 1 && left[0] === current;
+      $("summary").textContent =
+        "8 video stickers · " +
+        (left.length ? left.length + " emoji to review" : "All emoji reviewed");
+      $("review").textContent =
+        d === "Telegram" ? "Review update" : "Review export";
+      $("pending").textContent = "Needs review " + left.length;
+      $("pending").disabled = !left.length;
+      $("all").setAttribute("aria-pressed", !filter);
+      $("pending").setAttribute("aria-pressed", filter);
+      $("undo").hidden = !historyStack.length;
+      $("grid").innerHTML = items
+        .map(([name, , , bg], i) =>
+          filter && saved[i]
+            ? ""
+            : '<button class="tile" aria-pressed="' +
+              (current === i) +
+              '" data-item="' +
+              i +
+              '" aria-label="' +
+              name +
+              " " +
+              (saved[i] || "needs review") +
+              '"><span class="art" style="--paper:' +
+              bg +
+              '">' +
+              art(i) +
+              "</span>" +
+              (saved[i] ? "" : '<i class="marker"></i>') +
+              '<span class="caption"><b>' +
+              name +
+              "</b><em>" +
+              (saved[i] || "…") +
+              "</em></span></button>",
+        )
+        .join("");
+      const [, , , bg, options, file, why] = items[current];
+      $("filename").textContent = file;
+      $("counter").textContent = current + 1 + " of 8";
+      $("detail").style.setProperty("--paper", bg);
+      $("detail").innerHTML = art(current);
+      $("label").textContent = saved[current]
+        ? "Assigned emoji"
+        : "Local suggestion";
+      $("reason").textContent = why + " · choose one";
+      $("choices").innerHTML = options
+        .map(
+          (emoji, i) =>
+            '<button aria-pressed="' +
+            (pick === emoji) +
+            '" data-choice="' +
+            i +
+            '">' +
+            emoji +
+            "</button>",
+        )
+        .join("");
+      $("accept").textContent =
+        pick === saved[current]
+          ? "Keep and continue"
+          : "Use " + pick + " and continue";
+      $("format").textContent = {
+        Telegram: "VP9 · 2.4 s",
+        Discord: "APNG · 320 px",
+        WhatsApp: "WebP · 512 px",
+      }[d];
+      $("next").textContent = left.length ? "Skip for now" : "Next sticker";
+    }
+    function advance() {
+      const left = pending();
+      select(
+        left.find((i) => i > current) ??
+          left[0] ??
+          (current + 1) % items.length,
+      );
+    }
+    $("grid").onclick = (e) => {
+      const b = e.target.closest("button");
+      if (b) {
+        select(+b.dataset.item);
+        if (matchMedia("(max-width:610px)").matches) {
+          $("accept").focus();
+          return;
+        }
+        $("grid")
+          .querySelector("[aria-pressed=true]")
+          .focus({ preventScroll: true });
+      }
+    };
+    $("choices").onclick = (e) => {
+      if (e.target.dataset.choice !== undefined) {
+        pick = e.target.textContent;
+        render();
+        $("choices").querySelector("[aria-pressed=true]").focus();
+      }
+    };
+    $("accept").onclick = () => {
+      if (saved[current] !== pick) {
+        historyStack.push([current, saved[current]]);
+        saved[current] = pick;
+        $("status").textContent =
+          items[current][0] +
+          " tagged " +
+          pick +
+          ". " +
+          (pending().length ? "" : "Ready for review.");
+      }
+      advance();
+    };
+    $("next").onclick = advance;
+    $("undo").onclick = () => {
+      if (!historyStack.length) return;
+      const [i, prior] = historyStack.pop();
+      saved[i] = prior;
+      select(i);
+      $("status").textContent = "Undid edit to " + items[i][0] + ".";
+    };
+    $("pending").onclick = () => {
+      filter = true;
+      select(pending()[0]);
+    };
+    $("all").onclick = () => {
+      filter = false;
+      render();
+    };
+    $("target").onchange = () => {
+      render();
+      $("status").textContent = "";
+    };
+    $("reset").onclick = reset;
+    $("back").onclick = () => $("plan").close();
+    function plan() {
+      const d = $("target").value,
+        left = pending(),
+        tg = d === "Telegram";
+      $("planTitle").textContent = tg
+        ? "Update Orbit Club on Telegram"
+        : "Export for " + d;
+      const info = tg
+        ? "<p>Existing pack · /addstickers/OrbitClub</p><ul><li>Add Glow, Doze and Oops</li><li>Keep five published stickers</li><li>Remove nothing</li></ul>"
+        : d === "Discord"
+          ? "<p>Prepare 8 APNG files at 320 × 320 with names and suggested tags. Check each against 512 KiB.</p><p>Only 5 server slots are free in this example. Export all eight locally and choose five before uploading in Discord.</p>"
+          : "<p>Prepare one animated pack of 8 WebP files at 512 × 512, a tray icon and emoji metadata.</p><p>Adding this pack to WhatsApp requires a compatible mobile app. Export alone will not install it.</p>";
+      const changes = items.flatMap(([name, , , , opts], i) =>
+        ![0, 2, 5].includes(i) && saved[i] !== opts[0]
+          ? [name + " " + opts[0] + " → " + saved[i]]
+          : [],
+      );
+      $("body").innerHTML =
+        info +
+        (tg && changes.length
+          ? "<p>Change emoji on " + changes.join(", ") + "</p>"
+          : "") +
+        (left.length
+          ? '<div class="notice">Review ' +
+            left.map((i) => items[i][0]).join(", ") +
+            " first.</div>"
+          : tg
+            ? '<div class="notice">' +
+              (kept
+                ? "Nightfall stays in the pack. The new total is nine stickers."
+                : "Nightfall was added from another device. Keep it alongside your changes or go back to the pack.") +
+              "</div>"
+            : "") +
+        '<p class="small">Simulation only. No files or accounts will change.</p>';
+      const btn = $("confirm");
+      btn.textContent = left.length
+        ? "Review emoji"
+        : tg && !kept
+          ? "Keep Nightfall"
+          : tg
+            ? "Simulate update"
+            : "Simulate export";
+      btn.onclick = () => {
+        if (left.length) {
+          $("plan").close();
+          filter = true;
+          select(left[0]);
+          $("accept").focus();
+          return;
+        }
+        if (tg && !kept) {
+          kept = true;
+          plan();
+          return;
+        }
+        $("plan").close();
+        $("status").textContent = tg
+          ? "Simulation complete. All 9 stickers match the update plan."
+          : "Simulation complete. Export plan checked for " + d + ".";
+        $("review").focus();
+      };
+      if (!$("plan").open) $("plan").showModal();
+    }
+    $("review").onclick = plan;
+    reset();
+  </script>
+</html>
