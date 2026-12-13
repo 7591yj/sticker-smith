@@ -84,19 +84,68 @@ export function hydratePackDetails(
   };
 }
 
+async function fileStamp(filePath: string): Promise<string | null> {
+  try {
+    const stat = await fs.stat(filePath, { bigint: true });
+    return `${stat.ino}:${stat.ctimeNs}:${stat.mtimeNs}:${stat.size}`;
+  } catch {
+    return null;
+  }
+}
+
+type IndexEntry = {
+  pack: StickerPack;
+  record: StickerPackRecord;
+  stamp?: string;
+  canBackUpPrimary: boolean;
+};
+
 export class PackRepository {
   // A folder is the stable key. IDs and Telegram links can change on disk.
-  private readonly index = new Map<
-    string,
-    { pack: StickerPack; stamp?: string }
-  >();
+  private readonly index = new Map<string, IndexEntry>();
+  private readonly idToRoot = new Map<string, string>();
+  private readonly telegramIdToRoot = new Map<string, string>();
   private readonly unreadable = new Set<string>();
   private readonly packMutationQueues = new Map<string, Promise<unknown>>();
+  private readyRoot: string | null = null;
 
   constructor(private readonly settingsService: SettingsService) {}
 
   async ensureReady() {
+    const root = this.settingsService.getLibraryRoot();
+    if (this.readyRoot === root) return;
     await this.settingsService.ensureLibrary();
+    this.readyRoot = root;
+  }
+
+  private setIndexEntry(rootPath: string, entry: IndexEntry) {
+    const previous = this.index.get(rootPath);
+    if (previous) {
+      if (this.idToRoot.get(previous.pack.id) === rootPath) {
+        this.idToRoot.delete(previous.pack.id);
+      }
+      const prevTgId = previous.pack.telegram?.stickerSetId;
+      if (prevTgId && this.telegramIdToRoot.get(prevTgId) === rootPath) {
+        this.telegramIdToRoot.delete(prevTgId);
+      }
+    }
+    this.index.set(rootPath, entry);
+    this.idToRoot.set(entry.pack.id, rootPath);
+    const tgId = entry.pack.telegram?.stickerSetId;
+    if (tgId) this.telegramIdToRoot.set(tgId, rootPath);
+  }
+
+  private deleteIndexEntry(rootPath: string) {
+    const previous = this.index.get(rootPath);
+    if (!previous) return;
+    if (this.idToRoot.get(previous.pack.id) === rootPath) {
+      this.idToRoot.delete(previous.pack.id);
+    }
+    const prevTgId = previous.pack.telegram?.stickerSetId;
+    if (prevTgId && this.telegramIdToRoot.get(prevTgId) === rootPath) {
+      this.telegramIdToRoot.delete(prevTgId);
+    }
+    this.index.delete(rootPath);
   }
 
   getPacksRoot() {
@@ -108,15 +157,22 @@ export class PackRepository {
     await fs.mkdir(outputRoot, { recursive: true });
   }
 
-  async readPackRecordFromRoot(rootPath: string): Promise<StickerPackRecord> {
+  private async readPackRecordWithMeta(rootPath: string): Promise<{
+    record: StickerPackRecord;
+    canBackUpPrimary: boolean;
+  }> {
     const { packFilePath } = resolvePackPaths(rootPath);
     const backupFilePath = `${packFilePath}.bak`;
     const raw = readJson(await fs.readFile(packFilePath, "utf8"));
-    const record = parseStoredPack(
+    const source =
       raw === undefined
         ? JSON.parse(await fs.readFile(backupFilePath, "utf8"))
-        : raw,
-    );
+        : raw;
+    // A cached recovery record describes the backup, never the malformed primary.
+    const canBackUpPrimary =
+      raw !== undefined && typeof raw === "object" && raw !== null &&
+      "schemaVersion" in raw && raw.schemaVersion === 4;
+    const record = parseStoredPack(source);
     if (
       new Set(record.stickers.map((item) => item.id)).size !==
         record.stickers.length ||
@@ -138,7 +194,11 @@ export class PackRepository {
       )
         throw new Error("Invalid media location");
     }
-    return record;
+    return { record, canBackUpPrimary };
+  }
+
+  async readPackRecordFromRoot(rootPath: string): Promise<StickerPackRecord> {
+    return (await this.readPackRecordWithMeta(rootPath)).record;
   }
 
   async writePackRecord(rootPath: string, record: StickerPackRecord) {
@@ -152,32 +212,46 @@ export class PackRepository {
     const tempFilePath = `${packFilePath}.${process.pid}.${randomUUID()}.tmp`;
     const backupFilePath = `${packFilePath}.bak`;
     const serialized = JSON.stringify(record, null, 2);
-    if (await pathExists(packFilePath)) {
-      const old = await fs.readFile(packFilePath, "utf8");
-      const previous = readJson(old);
-      if (
-        previous &&
-        typeof previous === "object" &&
-        "schemaVersion" in previous &&
-        previous.schemaVersion === 3
-      ) {
-        // A failed migration can leave the original backup in place.
-        const backup = `${packFilePath}.v3`;
-        if (!(await pathExists(backup)))
-          await fs.copyFile(packFilePath, backup, fs.constants.COPYFILE_EXCL);
-        else if ((await fs.readFile(backup, "utf8")) !== old)
-          throw Error("A different beta backup already exists.");
-      }
-      if (previous !== undefined)
+    const existingStamp = await fileStamp(packFilePath);
+    if (existingStamp) {
+      const cached = this.index.get(rootPath);
+      if (cached && cached.stamp === existingStamp && cached.canBackUpPrimary) {
         await fs.copyFile(packFilePath, backupFilePath);
+      } else {
+        const old = await fs.readFile(packFilePath, "utf8");
+        const previous = readJson(old);
+        if (
+          previous &&
+          typeof previous === "object" &&
+          "schemaVersion" in previous &&
+          previous.schemaVersion === 3
+        ) {
+          // A failed migration can leave the original backup in place.
+          const backup = `${packFilePath}.v3`;
+          if (!(await pathExists(backup)))
+            await fs.copyFile(packFilePath, backup, fs.constants.COPYFILE_EXCL);
+          else if ((await fs.readFile(backup, "utf8")) !== old)
+            throw Error("A different beta backup already exists.");
+        }
+        if (previous !== undefined)
+          await fs.copyFile(packFilePath, backupFilePath);
+      }
     }
+    let renamed = false;
     try {
       await fs.writeFile(tempFilePath, serialized);
       await fs.rename(tempFilePath, packFilePath);
-      this.index.set(rootPath, { pack: buildStickerPack(record, rootPath) });
+      renamed = true;
+      const nextStamp = (await fileStamp(packFilePath)) ?? undefined;
+      this.setIndexEntry(rootPath, {
+        pack: buildStickerPack(record, rootPath),
+        record: structuredClone(record),
+        stamp: nextStamp,
+        canBackUpPrimary: true,
+      });
       this.unreadable.delete(rootPath);
     } finally {
-      await fs.rm(tempFilePath, { force: true });
+      if (!renamed) await fs.rm(tempFilePath, { force: true });
     }
   }
 
@@ -196,15 +270,28 @@ export class PackRepository {
     }
   }
 
-  private async readEntry(rootPath: string, stamp?: string) {
+  private async readEntry(rootPath: string, knownStamp?: string | null) {
     try {
-      const record = await this.readPackRecordFromRoot(rootPath);
+      const stamp =
+        knownStamp !== undefined
+          ? (knownStamp ?? undefined)
+          : ((await fileStamp(resolvePackPaths(rootPath).packFilePath)) ??
+            undefined);
+      const cached = this.index.get(rootPath);
+      if (stamp && cached?.stamp === stamp) {
+        return {
+          record: cached.record,
+          rootPath,
+          pack: cached.pack,
+        };
+      }
+      const { record, canBackUpPrimary } = await this.readPackRecordWithMeta(rootPath);
       const pack = buildStickerPack(record, rootPath);
-      this.index.set(rootPath, { pack, stamp });
+      this.setIndexEntry(rootPath, { pack, record, stamp, canBackUpPrimary });
       this.unreadable.delete(rootPath);
       return { record, rootPath, pack };
     } catch (error) {
-      this.index.delete(rootPath);
+      this.deleteIndexEntry(rootPath);
       if (!this.unreadable.has(rootPath))
         console.warn("Cannot read pack. Files were left intact.", {
           rootPath,
@@ -238,7 +325,7 @@ export class PackRepository {
           "An archived draft already exists. Both copies were retained.",
         );
       await fs.rename(rootPath, destination);
-      this.index.delete(rootPath);
+      this.deleteIndexEntry(rootPath);
     });
   }
 
@@ -282,86 +369,106 @@ export class PackRepository {
     );
   }
 
-  private async findPack(predicate: (pack: StickerPack) => boolean) {
-    // A cached summary locates a pack. Always re-read and verify the ID for edits.
-    const load = async (pack?: StickerPack) => {
-      if (!pack) return null;
-      const entry = await this.readEntry(pack.rootPath);
-      if (!entry || !predicate(entry.pack)) return null;
-      return { record: entry.record, rootPath: entry.rootPath };
+  private async loadVerifiedRoot(
+    rootPath: string | undefined,
+    predicate: (pack: StickerPack) => boolean,
+  ) {
+    if (!rootPath) return null;
+    const entry = await this.readEntry(rootPath);
+    if (!entry || !predicate(entry.pack)) return null;
+    return {
+      record: structuredClone(entry.record),
+      rootPath: entry.rootPath,
     };
-    const cached = [...this.index.values()].find((entry) =>
-      predicate(entry.pack),
-    );
-    return (
-      (await load(cached?.pack)) ??
-      load((await this.listPacks()).find(predicate))
-    );
+  }
+
+  private async findPack(
+    rootHint: string | undefined,
+    predicate: (pack: StickerPack) => boolean,
+  ) {
+    const direct = await this.loadVerifiedRoot(rootHint, predicate);
+    if (direct) return direct;
+    const match = (await this.listPacks()).find(predicate);
+    return this.loadVerifiedRoot(match?.rootPath, predicate);
   }
 
   async readPackRecordById(packId: string) {
-    const match = await this.findPack((pack) => pack.id === packId);
+    const match = await this.findPack(
+      this.idToRoot.get(packId),
+      (pack) => pack.id === packId,
+    );
     if (!match) throw new Error(`Pack not found: ${packId}`);
     return match;
   }
 
   findPackByTelegramStickerSetId(stickerSetId: string) {
     return this.findPack(
+      this.telegramIdToRoot.get(stickerSetId),
       (pack) => pack.telegram?.stickerSetId === stickerSetId,
     );
   }
 
   async listPacks() {
     await this.ensureReady();
-    const entries = await fs.readdir(this.getPacksRoot(), {
-      withFileTypes: true,
-    });
-    const roots = new Set(
-      entries
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => path.join(this.getPacksRoot(), entry.name)),
-    );
-    for (const root of this.index.keys())
-      if (!roots.has(root)) this.index.delete(root);
-    for (const root of this.unreadable)
+    let entries;
+    try {
+      entries = await fs.readdir(this.getPacksRoot(), {
+        withFileTypes: true,
+      });
+    } catch {
+      this.readyRoot = null;
+      await this.ensureReady();
+      entries = await fs.readdir(this.getPacksRoot(), {
+        withFileTypes: true,
+      });
+    }
+    const packsRoot = this.getPacksRoot();
+    const roots = new Set<string>();
+    for (const entry of entries) {
+      if (entry.isDirectory()) roots.add(path.join(packsRoot, entry.name));
+    }
+    for (const root of [...this.index.keys()])
+      if (!roots.has(root)) this.deleteIndexEntry(root);
+    for (const root of [...this.unreadable])
       if (!roots.has(root)) this.unreadable.delete(root);
 
     const packs = await Promise.all(
       [...roots].map(async (root) => {
-        const stat = await fs
-          .stat(resolvePackPaths(root).packFilePath)
-          .catch(() => null);
-        const stamp = stat && `${stat.ino}:${stat.ctimeMs}:${stat.size}`;
+        const stamp = await fileStamp(resolvePackPaths(root).packFilePath);
         const cached = this.index.get(root);
         if (stamp && cached?.stamp === stamp) return cached.pack;
-        return (await this.readEntry(root, stamp ?? undefined))?.pack;
+        return (await this.readEntry(root, stamp))?.pack;
       }),
     );
-    return packs
-      .filter((pack) => pack !== undefined)
+    return structuredClone(packs)
+      .filter((pack): pack is StickerPack => pack !== undefined)
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   async getPack(packId: string): Promise<StickerPackDetails> {
     const { record, rootPath } = await this.readPackRecordById(packId);
     const details = hydratePackDetails(record, rootPath);
-    await Promise.all(
-      details.stickers.map(async (item) => {
-        if (item.downloadState && item.downloadState !== "ready") return;
-        const stat = await fs.stat(item.absolutePath).catch(() => null);
-        if (!stat?.isFile()) {
-          item.downloadState = "missing";
-          return;
-        }
-        if (!item.sha256 || item.sizeBytes !== stat.size) {
-          item.downloadState = "failed";
-          return;
-        }
-        if (item.telegram || item.sourceRelativePath) return;
-        if (!(await hasWebmHeader(item.absolutePath).catch(() => false)))
-          item.downloadState = "failed";
-      }),
-    );
+    const checks: Promise<void>[] = [];
+    for (const item of details.stickers) {
+      if (item.downloadState && item.downloadState !== "ready") continue;
+      checks.push(
+        (async () => {
+          const stat = await fs.stat(item.absolutePath).catch(() => null);
+          if (!stat?.isFile()) {
+            item.downloadState = "missing";
+            return;
+          }
+          if (!item.sha256 || item.sizeBytes !== stat.size) {
+            item.downloadState = "failed";
+            return;
+          }
+          if (item.telegram || item.sourceRelativePath) return;
+          if (!(await hasWebmHeader(item.absolutePath).catch(() => false)))
+            item.downloadState = "failed";
+        })(),
+      );
+    }
+    if (checks.length) await Promise.all(checks);
     return details;
   }
 }
