@@ -1,5 +1,6 @@
 import type {
   PublishLocalPackInput,
+  StickerPackDetails,
   TelegramEvent,
   TelegramState,
   UpdateTelegramPackInput,
@@ -14,6 +15,7 @@ import {
 import { TelegramMirrorService } from "./mirror/service";
 import type { TelegramPackMutationServiceOptions } from "./pack/mutationTypes";
 import { publishLocalPack } from "./pack/publisher";
+import { inspectRelease, sendReviewedRelease, type InspectedRelease } from "./pack/review";
 import { updateTelegramPack } from "./pack/updater";
 import { TelegramSecretsService } from "./secrets/service";
 import { TelegramSyncService } from "./sync/service";
@@ -143,6 +145,14 @@ export class TelegramService {
 
   async downloadPackMedia(input: { packId: string; force?: boolean }) {
     return this.serialize(() => this.syncService.downloadPackMedia(input));
+  }
+
+  inspectRelease(details: StickerPackDetails, shortName: string) {
+    return this.serialize(() => inspectRelease(this.mutations, details, shortName));
+  }
+
+  sendReviewedRelease(packId: string, review: InspectedRelease, checkAccess: () => void) {
+    return this.serialize(() => sendReviewedRelease(this.mutations, packId, review, checkAccess));
   }
 
   async publishLocalPack(input: PublishLocalPackInput) {
