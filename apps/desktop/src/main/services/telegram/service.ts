@@ -1,6 +1,9 @@
+import { loadReview, resolveReview } from "./pack/projectReview";
 import type {
+  PackRevisionInput,
   PublishLocalPackInput,
   StickerPackDetails,
+  ResolveReviewInput,
   TelegramEvent,
   TelegramState,
   UpdateTelegramPackInput,
@@ -8,14 +11,15 @@ import type {
 
 import type { LibraryService } from "../library/service";
 import type { SettingsService } from "../settingsService";
-import {
-  TelegramAuthService,
-  describeTdlibError,
-} from "./auth/service";
+import { TelegramAuthService, describeTdlibError } from "./auth/service";
 import { TelegramMirrorService } from "./mirror/service";
 import type { TelegramPackMutationServiceOptions } from "./pack/mutationTypes";
-import { publishLocalPack } from "./pack/publisher";
-import { inspectRelease, sendReviewedRelease, type InspectedRelease } from "./pack/review";
+import { publishLocalPack, unlockUnsentDraft } from "./pack/publisher";
+import {
+  inspectRelease,
+  sendReviewedRelease,
+  type InspectedRelease,
+} from "./pack/review";
 import { updateTelegramPack } from "./pack/updater";
 import { TelegramSecretsService } from "./secrets/service";
 import { TelegramSyncService } from "./sync/service";
@@ -115,7 +119,9 @@ export class TelegramService {
     return this.auth.submitTdlibParameters(input);
   }
 
-  async submitPhoneNumber(input: { phoneNumber: string }): Promise<TelegramState> {
+  async submitPhoneNumber(input: {
+    phoneNumber: string;
+  }): Promise<TelegramState> {
     return this.auth.submitPhoneNumber(input);
   }
 
@@ -139,7 +145,9 @@ export class TelegramService {
     return this.serialize(() => this.syncService.syncOwnedPacks());
   }
 
-  async getPacksWithPendingEdits(): Promise<{ packId: string; name: string }[]> {
+  async getPacksWithPendingEdits(): Promise<
+    { packId: string; name: string }[]
+  > {
     return this.libraryService.getTelegramPacksWithPendingEdits();
   }
 
@@ -148,22 +156,40 @@ export class TelegramService {
   }
 
   inspectRelease(details: StickerPackDetails, shortName: string) {
-    return this.serialize(() => inspectRelease(this.mutations, details, shortName));
+    return this.serialize(() =>
+      inspectRelease(this.mutations, details, shortName),
+    );
   }
 
-  sendReviewedRelease(packId: string, review: InspectedRelease, checkAccess: () => void) {
-    return this.serialize(() => sendReviewedRelease(this.mutations, packId, review, checkAccess));
+  sendReviewedRelease(
+    packId: string,
+    review: InspectedRelease,
+    checkAccess: () => void,
+  ) {
+    return this.serialize(() =>
+      sendReviewedRelease(this.mutations, packId, review, checkAccess),
+    );
+  }
+
+  unlockUnsentDraft(input: PackRevisionInput) {
+    return this.serialize(() => unlockUnsentDraft(this.mutations, input));
   }
 
   async publishLocalPack(input: PublishLocalPackInput) {
-    return this.serialize(() =>
-      publishLocalPack(this.mutations, input),
+    return this.serialize(() => publishLocalPack(this.mutations, input));
+  }
+
+  review(packId: string) {
+    return this.serialize(
+      async () => (await loadReview(this.mutations, packId)).review,
     );
   }
 
+  resolveReview(input: ResolveReviewInput) {
+    return this.serialize(() => resolveReview(this.mutations, input));
+  }
+
   async updateTelegramPack(input: UpdateTelegramPackInput) {
-    return this.serialize(() =>
-      updateTelegramPack(this.mutations, input),
-    );
+    return this.serialize(() => updateTelegramPack(this.mutations, input));
   }
 }
