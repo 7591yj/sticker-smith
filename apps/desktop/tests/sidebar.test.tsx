@@ -72,7 +72,7 @@ describe("Sidebar", () => {
     expect(markup).toContain("telegram_pack");
   });
 
-  it("renders webm pack thumbnails as video previews", () => {
+  it("uses lazy stills for WebM thumbnails", () => {
     const markup = renderSidebarMarkup({
         packs: [
           createPack({
@@ -84,7 +84,8 @@ describe("Sidebar", () => {
         telegramState: createTelegramState(),
       });
 
-    expect(markup).toContain("<video");
+    expect(markup).not.toContain("<video");
+    expect(markup).toContain("poster");
     expect(markup).toContain("icon.webm");
   });
 

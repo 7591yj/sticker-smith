@@ -11,8 +11,7 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import type { StickerItem, StickerPack } from "@sticker-smith/shared";
 import { appTokens } from "../../../theme/appTokens";
-import { toFileUrl } from "../../utils/fileUrl";
-import { isVideoPath } from "../../utils/pathDisplay";
+import { packThumbnailMediaProps } from "../../utils/fileUrl";
 import {
   formatTelegramSyncStateLabel,
   telegramSyncStateChipSx,
@@ -56,21 +55,6 @@ export function PackHeroThumbnail({ pack }: { pack: StickerPack }) {
       )}
     </Box>
   );
-}
-
-function packThumbnailMediaProps(name: string, thumbnailPath: string) {
-  const isVideo = isVideoPath(thumbnailPath);
-  return {
-    component: isVideo ? "video" : "img",
-    src: toFileUrl(thumbnailPath),
-    alt: isVideo ? undefined : name,
-    "aria-label": isVideo ? `${name} icon preview` : undefined,
-    muted: isVideo ? true : undefined,
-    autoPlay: isVideo ? true : undefined,
-    loop: isVideo ? true : undefined,
-    playsInline: isVideo ? true : undefined,
-    preload: isVideo ? "metadata" : undefined,
-  } as const;
 }
 
 export function PackHeaderTitle({

@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import InsertDriveFileIcon from "@mui/icons-material/InsertDriveFile";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
@@ -65,31 +66,108 @@ function ImagePreview({ fileUrl, filename }: MediaPreviewProps) {
       sx={{
         width: "100%",
         height: "100%",
-        objectFit: "cover",
+        objectFit: "contain",
         display: "block",
       }}
     />
   );
 }
 
-function VideoPreview({ fileUrl }: Pick<MediaPreviewProps, "fileUrl">) {
+let activePreview: (() => void) | undefined;
+
+function VideoPreview({ fileUrl, filename }: MediaPreviewProps) {
+  const [playing, setPlaying] = useState(false);
+  const [visible, setVisible] = useState(
+    typeof IntersectionObserver === "undefined",
+  );
+  const preview = useRef<HTMLDivElement>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const stop = useCallback(() => {
+    window.clearTimeout(timer.current);
+    if (activePreview === stop) activePreview = undefined;
+    setPlaying(false);
+  }, []);
+  const start = () => {
+    activePreview?.();
+    activePreview = stop;
+    setPlaying(true);
+  };
+  useEffect(() => {
+    if (!playing) return;
+    document.addEventListener("visibilitychange", stop);
+    return () => document.removeEventListener("visibilitychange", stop);
+  }, [playing, stop]);
+  useEffect(() => {
+    const observer =
+      typeof IntersectionObserver === "undefined"
+        ? null
+        : new IntersectionObserver(
+            ([entry]) => {
+              setVisible(Boolean(entry?.isIntersecting));
+              if (!entry?.isIntersecting) stop();
+            },
+            { rootMargin: "160px" },
+          );
+    if (preview.current) observer?.observe(preview.current);
+    return () => {
+      observer?.disconnect();
+      window.clearTimeout(timer.current);
+      if (activePreview === stop) activePreview = undefined;
+    };
+  }, [stop]);
+  const play = () => {
+    window.clearTimeout(timer.current);
+    if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      timer.current = window.setTimeout(() => {
+        if (!document.hidden) start();
+      }, 120);
+    }
+  };
+  const style = {
+    width: "100%",
+    height: "100%",
+    objectFit: "contain",
+    display: "block",
+  } as const;
   return (
-    <Box
-      component="video"
-      src={fileUrl}
-      draggable={false}
-      muted
-      autoPlay
-      loop
-      playsInline
-      preload="metadata"
-      sx={{
-        width: "100%",
-        height: "100%",
-        objectFit: "cover",
-        display: "block",
+    <div
+      ref={preview}
+      style={{ width: "100%", height: "100%" }}
+      tabIndex={0}
+      aria-label={`Preview ${filename}`}
+      onPointerEnter={play}
+      onPointerLeave={stop}
+      onFocus={play}
+      onBlur={stop}
+      onKeyDown={(event) => {
+        if (event.key === " ") {
+          event.preventDefault();
+          window.clearTimeout(timer.current);
+          if (playing) stop();
+          else start();
+        }
       }}
-    />
+    >
+      {playing ? (
+        <video
+          style={style}
+          src={fileUrl}
+          draggable={false}
+          muted
+          autoPlay
+          loop
+          playsInline
+        />
+      ) : (
+        <img
+          style={style}
+          src={visible ? `${fileUrl}&poster` : undefined}
+          alt={filename}
+          draggable={false}
+          loading="lazy"
+        />
+      )}
+    </div>
   );
 }
 
@@ -128,10 +206,14 @@ export function FilePreview({
   absolutePath,
   relativePath,
   kind,
+  downloadState,
   placeholderLabel,
 }: PreviewProps) {
   const extension = (kind ?? getFileExtension(relativePath)).toLowerCase();
 
+  if (downloadState && downloadState !== "ready") {
+    return <PlaceholderPreview label={downloadState === "failed" ? "Media failed" : "Media unavailable"} />;
+  }
   if (!absolutePath) return <PlaceholderPreview label={placeholderLabel} />;
 
   const fileUrl = toFileUrl(absolutePath);
@@ -143,7 +225,13 @@ export function FilePreview({
   }
 
   if (VIDEO_EXTENSIONS.has(extension))
-    return <VideoPreview fileUrl={fileUrl} />;
+    return (
+      <VideoPreview
+        key={fileUrl}
+        fileUrl={fileUrl}
+        filename={getLeafName(relativePath)}
+      />
+    );
 
   return <GenericFilePreview extension={extension} />;
 }

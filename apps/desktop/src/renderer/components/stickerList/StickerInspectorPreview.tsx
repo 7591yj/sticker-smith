@@ -19,6 +19,7 @@ export function SingleStickerPreview({
     <>
       <FilePreview
         absolutePath={sticker.absolutePath}
+        downloadState={sticker.downloadState}
         relativePath={sticker.relativePath}
       />
       <Box
@@ -80,6 +81,7 @@ export function MultiStickerPreview({
           >
             <FilePreview
               absolutePath={sticker.absolutePath}
+              downloadState={sticker.downloadState}
               relativePath={sticker.relativePath}
             />
           </Box>

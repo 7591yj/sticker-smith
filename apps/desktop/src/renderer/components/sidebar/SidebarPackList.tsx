@@ -13,25 +13,9 @@ import Typography from "@mui/material/Typography";
 import type { StickerPack } from "@sticker-smith/shared";
 import type { MouseEvent } from "react";
 import { appTokens } from "../../../theme/appTokens";
-import { toFileUrl } from "../../utils/fileUrl";
-import { isVideoPath } from "../../utils/pathDisplay";
+import { packThumbnailMediaProps } from "../../utils/fileUrl";
 import { secondaryLabelForPack } from "./sidebarPackSecondaryLabel";
 import type { SidebarPackFilter } from "./types";
-
-function packThumbnailMediaProps(name: string, thumbnailPath: string) {
-  const isVideo = isVideoPath(thumbnailPath);
-  return {
-    component: isVideo ? "video" : "img",
-    src: toFileUrl(thumbnailPath),
-    alt: isVideo ? undefined : name,
-    "aria-label": isVideo ? `${name} icon preview` : undefined,
-    muted: isVideo ? true : undefined,
-    autoPlay: isVideo ? true : undefined,
-    loop: isVideo ? true : undefined,
-    playsInline: isVideo ? true : undefined,
-    preload: isVideo ? "metadata" : undefined,
-  } as const;
-}
 
 function PackThumbnail({
   name,

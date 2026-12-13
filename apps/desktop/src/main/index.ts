@@ -4,6 +4,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
+import { getPoster } from "./services/converter/posters";
 import { registerIpc } from "./ipc";
 import { PREVIEW_MIME_TYPES, PREVIEW_PROTOCOL } from "./config/constants";
 import { env } from "./config/env";
@@ -45,7 +46,23 @@ async function handlePreviewRequest(request: Request): Promise<Response> {
       return new Response("Preview target is not a file", { status: 400 });
     }
 
-    return createPreviewResponse(filePath, stats.size, request.headers.get("range"));
+    if (
+      filePath.toLowerCase().endsWith(".webm") &&
+      new URL(request.url).searchParams.has("poster")
+    ) {
+      const poster = await getPoster(
+        filePath,
+        `${stats.ctimeMs}:${stats.size}`,
+      );
+      return new Response(poster, {
+        headers: { "content-type": "image/png", "cache-control": "no-store" },
+      });
+    }
+    return createPreviewResponse(
+      filePath,
+      stats.size,
+      request.headers.get("range"),
+    );
   } catch (error) {
     return createPreviewErrorResponse(error);
   }

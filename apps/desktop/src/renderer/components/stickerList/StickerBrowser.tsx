@@ -74,6 +74,7 @@ export function StickerBrowser({
               preview={
                 <FilePreview
                   absolutePath={sticker.absolutePath}
+                  downloadState={sticker.downloadState}
                   relativePath={sticker.relativePath}
                 />
               }

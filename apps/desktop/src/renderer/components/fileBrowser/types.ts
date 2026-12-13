@@ -1,9 +1,11 @@
+import type { DownloadState } from "@sticker-smith/shared";
 import type { DragEvent, MouseEvent, ReactNode } from "react";
 
 export interface PreviewProps {
   absolutePath: string | null;
   relativePath: string;
   kind?: string;
+  downloadState?: DownloadState;
   placeholderLabel?: string;
 }
 
