@@ -79,7 +79,7 @@ describe("TelegramAuthDialog", () => {
   it("renders tdlib parameter inputs for user setup", async () => {
     const { root } = await renderDialog(createTelegramState());
 
-    expect(document.body.textContent).toContain("TDLib Parameters");
+    expect(document.body.textContent).toContain("Connect Telegram");
     expect(document.body.textContent).toContain("API ID");
     expect(document.body.textContent).toContain("API hash");
 
@@ -96,7 +96,7 @@ describe("TelegramAuthDialog", () => {
       }),
     );
 
-    expect(document.body.textContent).toContain("Telegram Code");
+    expect(document.body.textContent).toContain("Enter your Telegram code");
     expect(document.body.textContent).toContain("Login code");
 
     await act(async () => {
