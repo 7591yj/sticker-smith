@@ -80,6 +80,15 @@ const hoisted = vi.hoisted(() => {
   };
 });
 
+vi.mock("../src/main/services/autoFill", () => ({
+  suggestEmoji: vi.fn(),
+  autoFill: vi.fn(),
+}));
+
+vi.mock("../src/main/services/personalize", () => ({
+  createPersonalizer: vi.fn(() => vi.fn()),
+}));
+
 vi.mock("electron", () => ({
   app: {
     isPackaged: false,
@@ -119,6 +128,8 @@ vi.mock("../src/main/services/telegram/service", () => ({
 }));
 
 import { createBroadcastEmitter } from "../src/main/ipc/eventBus";
+import { suggestEmoji, autoFill } from "../src/main/services/autoFill";
+import { createPersonalizer } from "../src/main/services/personalize";
 import { registerIpc } from "../src/main/ipc";
 
 describe("ipc", () => {
@@ -128,6 +139,37 @@ describe("ipc", () => {
     hoisted.settingsService.getConfig.mockResolvedValue({
       libraryRoot: "/tmp/library",
     });
+  });
+
+  it("isolates manual emoji review from import jobs and cancellation", async () => {
+    registerIpc();
+    const local = hoisted.registeredHandlers.get("stickers.personalize")!;
+    const input = { packId: "draft", targetIds: ["a"], examples: [] };
+    await local({}, input, "import");
+    await local({}, null);
+    const [manual, background] = vi.mocked(createPersonalizer).mock.results;
+    expect(manual.value).toHaveBeenCalledExactlyOnceWith(null);
+    expect(background.value).toHaveBeenCalledExactlyOnceWith(input);
+
+    const event = { sender: { once: vi.fn(), off: vi.fn() } };
+    const job = {
+      source: "codex",
+      packId: "draft",
+      stickerIds: ["a"],
+      revision: "v1",
+      sharePreviews: true,
+      limit: 1,
+      jobId: crypto.randomUUID(),
+    };
+    const pending = hoisted.registeredHandlers.get("stickers.suggestEmoji")!(event, job);
+    const fill = hoisted.registeredHandlers.get("stickers.autoFill")!(event, {
+      ...job,
+      jobId: crypto.randomUUID(),
+    });
+    await hoisted.registeredHandlers.get("stickers.cancelAutoFill")!(event, job.jobId);
+    await Promise.all([pending, fill]);
+    expect(vi.mocked(suggestEmoji).mock.calls[0][2].aborted).toBe(true);
+    expect(vi.mocked(autoFill).mock.calls[0][2].aborted).toBe(false);
   });
 
   it("keeps review inactive until an MCP client connects", async () => {

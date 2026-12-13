@@ -113,7 +113,7 @@ export interface StickerSmithApi {
     autoFill: (input: AutoFillInput) => Promise<AutoFillResult | null>;
     cancelAutoFill: (jobId: string) => Promise<void>;
     onAutoFillProgress: (listener: (jobId: string, completed: number) => void) => () => void;
-    personalize: (input: PersonalizeInput | null) => Promise<EmojiPredictions | null>;
+    personalize: (input: PersonalizeInput | null, scope?: "import") => Promise<EmojiPredictions | null>;
     fillEmptyEmojis: (input: FillEmptyEmojisInput) => Promise<StickerPackDetails>;
     undoEmojiFill: (input: FillEmptyEmojisInput) => Promise<StickerPackDetails>;
     setEmojisMany: (

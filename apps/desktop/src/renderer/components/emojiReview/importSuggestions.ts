@@ -100,14 +100,17 @@ export async function suggestAfterImport(
     }
   } else {
     const cancel = () =>
-      void api.stickers.personalize(null).catch(() => undefined);
+      void api.stickers.personalize(null, "import").catch(() => undefined);
     signal.addEventListener("abort", cancel, { once: true });
     try {
-      const result = await api.stickers.personalize({
-        packId,
-        targetIds,
-        examples,
-      });
+      const result = await api.stickers.personalize(
+        {
+          packId,
+          targetIds,
+          examples,
+        },
+        "import",
+      );
       if (result) {
         predictions = result.predictions;
       } else {

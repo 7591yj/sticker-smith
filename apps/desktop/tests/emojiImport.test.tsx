@@ -303,11 +303,14 @@ it("keeps the gallery interactive and saves just the first prediction after impo
     await act(async () =>
       pending.resolve({ predictions: results, learned: 0 }),
     );
-    expect(personalize).toHaveBeenCalledExactlyOnceWith({
-      packId: pack.id,
-      targetIds: ["wave", "happy"],
-      examples: [],
-    });
+    expect(personalize).toHaveBeenCalledExactlyOnceWith(
+      {
+        packId: pack.id,
+        targetIds: ["wave", "happy"],
+        examples: [],
+      },
+      "import",
+    );
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.querySelector(".import-status")).toBeNull();
     expect(document.querySelector(".grid-foot .grid-tip")?.textContent).toBe(

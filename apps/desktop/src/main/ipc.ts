@@ -351,14 +351,22 @@ function registerPackIpc() {
 }
 
 function registerStickerIpc() {
-  const fills = new WeakMap<IpcMainInvokeEvent["sender"], { jobId: string; controller: AbortController }>();
+  const createJobs = () => new WeakMap<IpcMainInvokeEvent["sender"], { jobId: string; controller: AbortController }>();
+  const manualJobs = createJobs();
+  const importJobs = createJobs();
   safeHandle("stickers.cancelAutoFill", ({ sender }, id: unknown) => {
-    const job = fills.get(sender);
-    if (job?.jobId === autoFillIdSchema.parse(id)) job.controller.abort();
+    const jobId = autoFillIdSchema.parse(id);
+    for (const jobs of [manualJobs, importJobs]) {
+      const job = jobs.get(sender);
+      if (job?.jobId === jobId) job.controller.abort();
+    }
   });
   const run = (operation: typeof autoFill) => async ({ sender }: IpcMainInvokeEvent, input: unknown) => {
     const request = autoFillSchema.parse(input);
-    if (fills.has(sender)) throw Error("An emoji fill is already running.");
+    const fills = operation === autoFill ? manualJobs : importJobs;
+    const current = fills.get(sender);
+    if (current && !current.controller.signal.aborted)
+      throw Error("An emoji fill is already running.");
     const { jobId } = request;
     const controller = new AbortController();
     const cancel = () => controller.abort();
@@ -374,7 +382,7 @@ function registerStickerIpc() {
       if (controller.signal.aborted) return null;
       throw error;
     } finally {
-      fills.delete(sender);
+      if (fills.get(sender)?.controller === controller) fills.delete(sender);
       sender.off("destroyed", cancel);
       sender.off("did-start-loading", cancel);
       sender.off("render-process-gone", cancel);
@@ -383,9 +391,11 @@ function registerStickerIpc() {
   safeHandle("stickers.autoFill", run(autoFill));
   safeHandle("stickers.suggestEmoji", run(suggestEmoji));
   const personalize = createPersonalizer(libraryService);
-  safeHandle("stickers.personalize", (_event, input: unknown) =>
-    personalize(personalizeSchema.nullable().parse(input)),
-  );
+  const personalizeImport = createPersonalizer(libraryService);
+  safeHandle("stickers.personalize", (_event, input: unknown, scope: unknown) => {
+    const predict = scope === "import" ? personalizeImport : personalize;
+    return predict(personalizeSchema.nullable().parse(input));
+  });
   safeHandle("stickers.importFiles", async (_event, input: unknown) =>
     importStickerFiles(input),
   );
