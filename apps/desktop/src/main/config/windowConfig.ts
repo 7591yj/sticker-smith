@@ -2,9 +2,9 @@
 export const windowConfig = {
   width: 1600,
   height: 980,
-  minWidth: 1200,
-  minHeight: 720,
-  backgroundColor: "#09090b",
+  minWidth: 860,
+  minHeight: 610,
+  backgroundColor: "#242528",
 } as const;
 
 // Keep in sync with appTokens.copy when labels change.
