@@ -1,4 +1,10 @@
 import {
+  compareProject,
+  finishPublication,
+  metadata,
+  recoverUpload,
+} from "./projectReview";
+import {
   hashEmojiList,
   type UpdateTelegramPackInput,
   type StickerPackDetails,
@@ -17,23 +23,41 @@ import type { TelegramRemoteStickerSet } from "../tdlib/service";
 
 export async function updateTelegramPack(
   options: TelegramPackMutationServiceOptions,
-  { packId }: UpdateTelegramPackInput,
+  { packId, review }: UpdateTelegramPackInput,
 ) {
-  await options.auth.requireConnectedState();
+  const { sessionUser } = await options.auth.requireConnectedState();
   const details =
     options.review?.details ?? (await options.libraryService.getPack(packId));
   const { telegram } = details.pack;
-  if (details.pack.source !== "telegram" || telegram?.format !== "video")
+  if (
+    !sessionUser ||
+    (telegram?.accountId && telegram.accountId !== sessionUser.id)
+  )
+    throw Error("Connect the Telegram account that owns this link.");
+  if (telegram?.format !== "video")
     throw Error("Only video sticker sets can be updated.");
   const { stickerSetId } = telegram;
   options.emit({ type: "update_started", packId, stickerSetId });
   try {
-    await validateTelegramPackStickers(details, details.pack.name);
+    await validateTelegramPackStickers(
+      details,
+      details.pack.telegramTitle ?? details.pack.name,
+    );
     const remote =
       await options.syncService.getRemoteStickerSetOrThrow(stickerSetId);
+    await recoverUpload(options, details, remote);
+    const current = compareProject(details, remote);
+    if (
+      review.revision !== current.revision ||
+      review.fingerprint !== current.fingerprint ||
+      current.rows.some((r) => r.conflict)
+    )
+      throw Error(
+        "Telegram or the project changed. Review again before updating.",
+      );
     assertRemoteBaseline(details, remote);
     options.review?.verifyRemote(remote);
-    await applyUpdate(options, details, remote);
+    await applyUpdate(options, details, remote, sessionUser.id);
     options.emit({ type: "update_finished", packId, stickerSetId });
   } catch (error) {
     const message = describeTdlibError(error);
@@ -54,8 +78,10 @@ async function applyUpdate(
   options: TelegramPackMutationServiceOptions,
   details: StickerPackDetails,
   initial: TelegramRemoteStickerSet,
+  accountId: number,
 ) {
-  const { telegram, name } = details.pack;
+  const { telegram } = details.pack;
+  const name = details.pack.telegramTitle ?? details.pack.name;
   if (!telegram) throw Error("Missing Telegram metadata");
   const { shortName, stickerSetId } = initial;
   const {
@@ -89,6 +115,9 @@ async function applyUpdate(
       }
       continue;
     }
+    if (!item.sha256) throw Error("Missing upload hash.");
+    telegram.inFlight = { id: item.id, hash: item.sha256, emojis };
+    await checkpoint();
     if (current?.fileId) {
       await options.review?.beforeWrite("replace");
       await client.replaceStickerInSet({
@@ -124,15 +153,8 @@ async function applyUpdate(
         "Could not confirm the uploaded file on Telegram. Check the set before retrying.",
       );
     }
-    const { stickerId, fileId, fileUniqueId, position } = confirmed;
-    item.telegram = {
-      stickerId,
-      fileId,
-      fileUniqueId,
-      position,
-      baselineStickerHash: item.sha256,
-      baselineEmojiHash: hashEmojiList(emojis),
-    };
+    item.telegram = metadata(confirmed, item.sha256);
+    delete telegram.inFlight;
     await checkpoint();
     await options.review?.confirmUpload();
     remote = next;
@@ -183,7 +205,6 @@ async function applyUpdate(
   const confirmed = await refresh();
   assertRemoteBaseline(details, confirmed);
   verifyRemoteContents(details, confirmed, name, shortName);
-  await syncService.syncRemoteStickerSet(confirmed, {
-    expectedRevision: details.pack.updatedAt,
-  });
+  finishPublication(details, confirmed, accountId);
+  await libraryService.saveReviewedProject(details);
 }

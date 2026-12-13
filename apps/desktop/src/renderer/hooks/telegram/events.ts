@@ -85,11 +85,10 @@ const telegramEventHandlers: TelegramEventHandlerMap = {
     }),
   publish_finished: (event, { dispatch, refreshPacks, setSelectedPackId }) => {
     dispatch({ type: "publish_finished", packId: event.localPackId });
-    void refreshPacks().then((nextPacks) =>
-      setSelectedPackId(
-        nextPacks.find((pack) => pack.id === event.packId)?.id ?? event.packId,
-      ),
+    setSelectedPackId((current) =>
+      current === event.localPackId ? event.packId : current,
     );
+    void refreshPacks();
     return true;
   },
   sync_finished: (_event, { dispatch }) => dispatch({ type: "sync_finished" }),

@@ -8,7 +8,7 @@ import { RenameDialog } from "../RenameDialog";
 import { StickerList } from "../StickerList";
 import { getPackPanelDerivedState } from "./packPanelDerivedState";
 import { PackPanelHeader } from "./PackPanelHeader";
-import { PackPublishDialogController } from "./PackPublishDialogController";
+import { TelegramPublishDialog } from "../TelegramPublishDialog";
 import type { PackPanelProps } from "./types";
 import type { PackPanelActions } from "./usePackPanelActions";
 
@@ -148,9 +148,7 @@ export function PackPanelLoaded(props: PackPanelLoadedProps) {
         onChooseIcon={actions.handleChooseIcon}
         onExportStickers={actions.handleExportStickers}
         onPublish={() => props.setPublishDialogOpen(true)}
-        onUpdateTelegramPack={() =>
-          void onUpdateTelegramPack({ packId: pack.id }).catch(() => undefined)
-        }
+        onUpdateTelegramPack={() => props.setPublishDialogOpen(true)}
         onDownloadTelegramPackMedia={() =>
           void onDownloadTelegramPackMedia({ packId: pack.id }).catch(
             () => undefined,
@@ -206,17 +204,15 @@ export function PackPanelLoaded(props: PackPanelLoadedProps) {
         onConfirm={actions.handleRename}
         onClose={() => props.setRenaming(false)}
       />
-      <PackPublishDialogController
-        details={details}
-        open={props.publishDialogOpen}
-        submitting={props.publishSubmitting}
-        telegramPublishing={telegramPublishing}
-        setOpen={props.setPublishDialogOpen}
-        setSubmitting={props.setPublishSubmitting}
-        refreshDetails={props.refreshDetails}
-        refreshPacks={props.refreshPacks}
-        onPublishLocalPack={props.onPublishLocalPack}
-      />
+      {props.publishDialogOpen && (
+        <TelegramPublishDialog
+          {...props}
+          refresh={() =>
+            Promise.all([props.refreshDetails(pack.id), props.refreshPacks()])
+          }
+          onClose={() => props.setPublishDialogOpen(false)}
+        />
+      )}
     </Box>
   );
 }

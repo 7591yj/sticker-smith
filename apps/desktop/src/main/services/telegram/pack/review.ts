@@ -5,6 +5,7 @@ import path from "node:path";
 import type { ReleaseReview, StickerPackDetails } from "@sticker-smith/shared";
 import type { TelegramRemoteStickerSet } from "../tdlib/types";
 import type { TelegramPackMutationServiceOptions } from "./mutationTypes";
+import { compareProject } from "./projectReview";
 import { publicationStatus, publishLocalPack } from "./publisher";
 import { updateTelegramPack } from "./updater";
 import {
@@ -59,7 +60,10 @@ export async function inspectRelease(
   shortName: string,
 ) {
   const user = await account(options);
-  const { name, telegram, source } = details.pack;
+  const { telegram, publication } = details.pack;
+  const name = details.pack.telegramTitle ?? details.pack.name;
+  if (telegram?.accountId && telegram.accountId !== user.id)
+    throw Error("Connect the Telegram account that owns this link.");
   const marker = uploadMarker(details.pack.rootPath, user.id, shortName);
   const pending = await fs.stat(marker).catch((error) => {
     if (error.code !== "ENOENT") throw error;
@@ -70,15 +74,23 @@ export async function inspectRelease(
       "An upload was not confirmed. Check Telegram and the .pending receipt before retrying.",
     );
   await validateTelegramPackStickers(details, name);
-  const prior =
-    source === "local"
-      ? (await publicationStatus(details, user.id, name, shortName)).prior
-      : null;
+  const prior = !telegram
+    ? (await publicationStatus(details, user.id, name, shortName)).prior
+    : null;
   const setId = prior?.id ?? telegram?.stickerSetId;
   const remote = setId
     ? await options.syncService.getRemoteStickerSetOrThrow(setId)
     : undefined;
-  if (source === "telegram") {
+  if (
+    publication &&
+    (!prior ||
+      publication.accountId !== user.id ||
+      publication.shortName !== shortName)
+  )
+    throw Error(
+      "Resume the interrupted upload in Sticker Smith before preparing another release.",
+    );
+  if (telegram) {
     if (!remote || remote.shortName !== shortName)
       throw Error("Missing Telegram destination.");
     assertRemoteBaseline(details, remote);
@@ -88,6 +100,12 @@ export async function inspectRelease(
     await options.auth.tdlibService.checkStickerSetName(shortName);
   }
 
+  const projectReview =
+    telegram && remote ? compareProject(details, remote) : undefined;
+  if (projectReview?.rows.some((row) => row.conflict) || telegram?.inFlight)
+    throw Error(
+      "Review changes in Sticker Smith before preparing another release.",
+    );
   const cover = getIconSticker(details);
   const changeCover = telegram
     ? telegram.coverChanged
@@ -139,6 +157,10 @@ export async function inspectRelease(
     view,
     userId: user.id,
     remote: remoteFingerprint(remote),
+    projectReview: projectReview && {
+      revision: projectReview.revision,
+      fingerprint: projectReview.fingerprint,
+    },
     prior,
     draft: fingerprint(details),
     shortName,
@@ -226,13 +248,20 @@ export async function sendReviewedRelease(
     if ((await account(options)).id !== approved.userId)
       throw Error("Telegram account changed. Review again.");
     checkAccess();
-    if (details.pack.source === "local") {
+    if (!approved.projectReview) {
       await publishLocalPack(
         { ...options, review },
-        { packId, title: details.pack.name, shortName: approved.shortName },
+        {
+          packId,
+          title: details.pack.telegramTitle ?? details.pack.name,
+          shortName: approved.shortName,
+        },
       );
     } else {
-      await updateTelegramPack({ ...options, review }, { packId });
+      await updateTelegramPack(
+        { ...options, review },
+        { packId, review: approved.projectReview },
+      );
     }
   } finally {
     await fs
