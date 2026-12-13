@@ -7,6 +7,7 @@ import {
   type StickerItem,
   type FillEmptyEmojisInput,
 } from "@sticker-smith/shared";
+import prompts from "../../../scripts/tinyclip/prompts.json";
 import EmojiReviewDialog from "../src/renderer/components/emojiReview/EmojiReviewDialog";
 import { studyRanker } from "../src/renderer/components/emojiReview/study";
 import { createRanker } from "../src/renderer/components/emojiReview/suggestions";
@@ -21,6 +22,7 @@ import {
 afterEach(() => {
   localStorage.clear();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 function sticker(id: string, emojiList: string[] = []): StickerItem {
@@ -235,5 +237,51 @@ it("lets the creator revisit a bulk choice and exclude it from the batch", async
     ).toEqual(["happy", "angry", "love"]);
   } finally {
     unmount();
+  }
+});
+
+it("displays TinyCLIP candidates separately and stages only the selected emoji", async () => {
+  vi.stubEnv(
+    "VITE_EMOJI_STUDY",
+    JSON.stringify({ tinyclip: { "generated.webm": ["😄", "😉", "😊"] } }),
+  );
+  const { click, fillEmptyEmojis, unmount } = review();
+  try {
+    const buttons = [...document.querySelectorAll("button")].map(
+      (button) => button.textContent,
+    );
+    expect(buttons.filter((text) => text?.includes("TinyCLIP"))).toEqual([
+      "😉TinyCLIP",
+      "😊TinyCLIP",
+    ]);
+    expect(buttons).toContain("😄Filename");
+    await click("😉");
+    expect(fillEmptyEmojis).not.toHaveBeenCalled();
+    await click("Save (1)");
+    expect(fillEmptyEmojis).toHaveBeenCalledWith({
+      packId: "pack",
+      assignments: [{ stickerId: "happy", emojis: ["😉"] }],
+    });
+  } finally {
+    unmount();
+  }
+});
+
+it("keeps the baseline for missing or invalid TinyCLIP results", () => {
+  const rank = createRanker([], readHistory());
+  for (const input of [
+    '{"tinyclip":{"id.webm":["bogus"]}}',
+    '{"tinyclip":{}}',
+    "not-json",
+  ]) {
+    expect(studyRanker(rank, input)("wave.png", "id.webm")).toEqual(
+      rank("wave.png"),
+    );
+  }
+});
+
+it("uses Telegram-compatible emoji for every TinyCLIP description", () => {
+  for (const emoji of Object.keys(prompts)) {
+    expect(emojiSchema.safeParse(emoji).success, emoji).toBe(true);
   }
 });

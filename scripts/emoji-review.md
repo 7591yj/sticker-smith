@@ -1,8 +1,9 @@
 # Evaluating offline emoji review
 
-The shipped app uses the lightweight ranker. The optional experiment uses
-macOS Vision's local image classifier. It runs before the review session, in
-a separate process. No weights are bundled or fetched by Sticker Smith.
+The shipped app uses the lightweight ranker. Choose one visual model per
+study. The [TinyCLIP prototype](tinyclip/README.md) uses a locally exported
+ONNX scorer. The commands below use macOS Vision. Both run in a separate
+process before review. Sticker Smith neither bundles nor fetches weights.
 
 ## Running the three conditions
 
