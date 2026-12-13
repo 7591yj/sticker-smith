@@ -26,7 +26,7 @@ import { AgentSharing } from "./AgentSharing";
 import { canSharePreview } from "./agentRequest";
 import { ReviewPreferences } from "./ReviewPreferences";
 import { studyRanker } from "./study";
-import { createRanker, mergeSuggestions, packFavorites } from "./suggestions";
+import { createRanker, mergeSuggestions, packFavorites } from "../../../emojiSuggestions";
 import { useAgentSuggestions, usePersonalization } from "./usePersonalization";
 
 const modes = ["Local", "Agent-assisted", "Manual"] as const;

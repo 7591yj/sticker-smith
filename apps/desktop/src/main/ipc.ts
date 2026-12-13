@@ -3,6 +3,8 @@ import type { IpcMainInvokeEvent, OpenDialogOptions } from "electron";
 import path from "node:path";
 
 import {
+  autoFillIdSchema,
+  autoFillSchema,
   shareSchema,
   connectionSchema,
   planSchema,
@@ -41,6 +43,7 @@ import { createBroadcastEmitter } from "./ipc/eventBus";
 import { ConverterService } from "./services/converter/service";
 import { LibraryService } from "./services/library/service";
 import { createPersonalizer } from "./services/personalize";
+import { autoFill } from "./services/autoFill";
 import { SettingsService } from "./services/settingsService";
 import { ShellService } from "./services/shellService";
 import { TelegramService } from "./services/telegram/service";
@@ -307,6 +310,35 @@ function registerPackIpc() {
 }
 
 function registerStickerIpc() {
+  const fills = new WeakMap<IpcMainInvokeEvent["sender"], { jobId: string; controller: AbortController }>();
+  safeHandle("stickers.cancelAutoFill", ({ sender }, id: unknown) => {
+    const job = fills.get(sender);
+    if (job?.jobId === autoFillIdSchema.parse(id)) job.controller.abort();
+  });
+  safeHandle("stickers.autoFill", async ({ sender }, input: unknown) => {
+    const request = autoFillSchema.parse(input);
+    if (fills.has(sender)) throw Error("An emoji fill is already running.");
+    const { jobId } = request;
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    fills.set(sender, { jobId, controller });
+    sender.once("destroyed", cancel);
+    sender.once("did-start-loading", cancel);
+    sender.once("render-process-gone", cancel);
+    try {
+      return await autoFill(libraryService, request, controller.signal, (completed) => {
+        if (!controller.signal.aborted) sender.send("stickers.autoFillProgress", jobId, completed);
+      });
+    } catch (error) {
+      if (controller.signal.aborted) return null;
+      throw error;
+    } finally {
+      fills.delete(sender);
+      sender.off("destroyed", cancel);
+      sender.off("did-start-loading", cancel);
+      sender.off("render-process-gone", cancel);
+    }
+  });
   const personalize = createPersonalizer(libraryService);
   safeHandle("stickers.personalize", (_event, input: unknown) =>
     personalize(personalizeSchema.nullable().parse(input)),

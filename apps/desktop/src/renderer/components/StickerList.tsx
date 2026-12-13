@@ -14,7 +14,7 @@ import { AgentFillResult, type AgentFill } from "./emojiReview/AgentFillResult";
 import { StickerBrowser } from "./stickerList/StickerBrowser";
 
 const EmojiReviewDialog = lazy(() => import("./emojiReview/EmojiReviewDialog"));
-const AgentFillDialog = lazy(() => import("./emojiReview/AgentFillDialog"));
+const AutoFillDialog = lazy(() => import("./emojiReview/AutoFillDialog"));
 const EmojiPickerDialog = lazy(() =>
   import("./EmojiPickerDialog").then((module) => ({
     default: module.EmojiPickerDialog,
@@ -170,6 +170,7 @@ export function StickerList({
         {filled?.packId === packId ? (
           <AgentFillResult
             result={filled}
+            stickers={data.stickerById}
             refreshDetails={refreshDetails}
             onClose={() => setFilled(undefined)}
           />
@@ -183,8 +184,8 @@ export function StickerList({
                 selectedIds: selection.selectedStickerIds,
               })
             }
-            askCount={revision ? shareable.length : 0}
-            onAsk={() =>
+            fillCount={revision ? shareable.length : 0}
+            onAutoFill={() =>
               setReview({
                 packId,
                 selectedIds: shareable,
@@ -264,10 +265,11 @@ export function StickerList({
         <Suspense fallback={null}>
           {review.fillRevision ? (
             review.fillRevision === revision && (
-              <AgentFillDialog
+              <AutoFillDialog
                 packId={packId}
                 revision={review.fillRevision}
                 targets={reviewStickers}
+                allStickers={stickers}
                 onClose={() => setReview(undefined)}
                 onFilled={(result) => {
                   setReview(undefined);

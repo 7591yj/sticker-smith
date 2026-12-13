@@ -58,3 +58,36 @@ export const predictionSchema = z.object({
 
 export type PersonalizeInput = z.infer<typeof personalizeSchema>;
 export type EmojiPredictions = z.infer<typeof predictionSchema>;
+
+export const autoFillIdSchema = z.string().uuid();
+export const fillLimitSchema = z.union([
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+]);
+const selection = z
+  .object({
+    jobId: autoFillIdSchema,
+    packId: packIdSchema,
+    revision: z.string().min(1),
+    stickerIds: personalizeSchema.shape.targetIds.refine(
+      (ids) => new Set(ids).size === ids.length,
+    ),
+    limit: fillLimitSchema,
+  })
+  .strict();
+
+// Keep local learning data out of requests to a remote provider.
+export const autoFillSchema = z.discriminatedUnion("source", [
+  selection.extend({
+    source: z.literal("local"),
+    examples: packLearningSchema.shape.examples,
+    aliases: packAliasesSchema,
+    history: emojiHistorySchema,
+  }),
+  selection.extend({
+    source: z.literal("astra"),
+    sharePreviews: z.literal(true),
+  }),
+]);
+export type AutoFillInput = z.infer<typeof autoFillSchema>;

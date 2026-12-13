@@ -19,7 +19,7 @@ import {
   createRanker,
   packFavorites,
   mergeSuggestions,
-} from "../src/renderer/components/emojiReview/suggestions";
+} from "../src/emojiSuggestions";
 import {
   readHistory,
   readLearning,
@@ -704,19 +704,19 @@ it.each([1, 2, 3])(
           />,
         ),
       );
-      expect(container.textContent).not.toContain("Ask agent for selected");
+      expect(container.textContent).not.toContain("Auto-fill emoji");
       await act(async () =>
         container
           .querySelector<HTMLButtonElement>('button[aria-label="Select All"]')!
           .click(),
       );
       const ask = [...container.querySelectorAll("button")].find(
-        (b) => b.textContent === "Ask agent for selected (2)",
+        (b) => b.textContent === "Auto-fill emoji (2)",
       );
       expect(ask).toBeDefined();
       await act(async () => {
         ask!.click();
-        await import("../src/renderer/components/emojiReview/AgentFillDialog");
+        await import("../src/renderer/components/emojiReview/AutoFillDialog");
       });
       const click = async (name: string, scope: ParentNode = document) => {
         const button = [...scope.querySelectorAll("button")].find(
@@ -725,6 +725,7 @@ it.each([1, 2, 3])(
         expect(button, name).toBeDefined();
         await act(async () => button!.click());
       };
+      await click("MCP");
       expect(document.body.textContent).toContain(
         "Automatically save the agent’s first emoji",
       );
@@ -775,3 +776,126 @@ it.each([1, 2, 3])(
     }
   },
 );
+
+it.each(["Local", "Astra"])(
+  "runs %s directly without clipboard, MCP, or per-sticker approval",
+  async (source) => {
+    const { default: AutoFillDialog } =
+      await import("../src/renderer/components/emojiReview/AutoFillDialog");
+    const autoFill = vi
+      .fn<StickerSmithApi["stickers"]["autoFill"]>()
+      .mockResolvedValue({
+        packId: "pack",
+        source: source === "Local" ? "Local vision" : "Astra",
+        assignments: [{ stickerId: "happy", emojis: ["🥰"] }],
+      });
+    const unsubscribe = vi.fn();
+    const writeText = vi.fn();
+    vi.stubGlobal("navigator", { clipboard: { writeText }, userAgent: "test" });
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("stickerSmith", {
+      stickers: { autoFill, onAutoFillProgress: () => unsubscribe },
+    });
+    const onFilled = vi.fn();
+    const root = createRoot(document.createElement("div"));
+    const example = { stickerId: "manual", emojis: ["🥳"] };
+    storeLearning("pack", { enabled: true, examples: [example] });
+    const button = (name: string) =>
+      [...document.querySelectorAll("button")].find(
+        (b) => b.textContent === name,
+      )!;
+    try {
+      await act(async () =>
+        root.render(
+          <AutoFillDialog
+            packId="pack"
+            revision="now"
+            targets={[sticker("happy")]}
+            allStickers={[sticker("happy"), sticker("manual", ["🥳"])]}
+            onClose={vi.fn()}
+            onFilled={onFilled}
+          />,
+        ),
+      );
+      expect(button("Local").getAttribute("aria-pressed")).toBe("true");
+      expect(button("MCP").disabled).toBe(true);
+      if (source === "Astra") await act(async () => button("Astra").click());
+      expect(autoFill).not.toHaveBeenCalled();
+      await act(async () =>
+        button(
+          source === "Local" ? "Auto-fill locally" : "Send to Astra & fill",
+        ).click(),
+      );
+      const expected = {
+        jobId: expect.any(String),
+        packId: "pack",
+        revision: "now",
+        stickerIds: ["happy"],
+        limit: 1,
+      };
+      expect(autoFill).toHaveBeenCalledExactlyOnceWith(
+        source === "Astra"
+          ? { ...expected, source: "astra", sharePreviews: true }
+          : {
+              ...expected,
+              source: "local",
+              examples: [example],
+              history: { enabled: false, examples: [] },
+              aliases: [],
+            },
+      );
+      expect(onFilled).toHaveBeenCalledOnce();
+      expect(unsubscribe).toHaveBeenCalledOnce();
+      expect(writeText).not.toHaveBeenCalled();
+      expect(readLearning("pack").examples).toEqual([example]);
+    } finally {
+      act(() => root.unmount());
+    }
+  },
+);
+
+it("cancels an outstanding Astra job when review closes and ignores a late response", async () => {
+  const { default: AutoFillDialog } =
+    await import("../src/renderer/components/emojiReview/AutoFillDialog");
+  const pending =
+    Promise.withResolvers<
+      Awaited<ReturnType<StickerSmithApi["stickers"]["autoFill"]>>
+    >();
+  const autoFill = vi.fn<StickerSmithApi["stickers"]["autoFill"]>(
+    () => pending.promise,
+  );
+  const cancelAutoFill = vi.fn().mockResolvedValue(undefined);
+  const onFilled = vi.fn();
+  const root = createRoot(document.createElement("div"));
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("stickerSmith", {
+    stickers: { autoFill, cancelAutoFill, onAutoFillProgress: () => vi.fn() },
+  });
+  const button = (name: string) =>
+    [...document.querySelectorAll("button")].find(
+      (b) => b.textContent === name,
+    )!;
+  await act(async () =>
+    root.render(
+      <AutoFillDialog
+        packId="pack"
+        revision="now"
+        targets={[sticker("happy")]}
+        allStickers={[sticker("happy")]}
+        onClose={vi.fn()}
+        onFilled={onFilled}
+      />,
+    ),
+  );
+  await act(async () => button("Astra").click());
+  await act(async () => button("Send to Astra & fill").click());
+  expect(button("Local").disabled).toBe(true);
+  act(() => root.unmount());
+  expect(cancelAutoFill).toHaveBeenCalledExactlyOnceWith(
+    autoFill.mock.calls[0][0].jobId,
+  );
+  await act(async () =>
+    pending.resolve({ packId: "pack", source: "Astra", assignments: [] }),
+  );
+  expect(onFilled).not.toHaveBeenCalled();
+});

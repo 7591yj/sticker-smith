@@ -190,3 +190,12 @@ export function packFavorites(examples: { emojis: string[] }[]) {
     .slice(0, 3)
     .map(([emoji]) => emoji);
 }
+
+export function rankedEmoji(emojis: string[], limit: number) {
+  const ranked = new Map<string, string>();
+  for (const emoji of emojis) {
+    const key = emoji.replace(/[\ufe0e\ufe0f]/gu, "");
+    if (!ranked.has(key)) ranked.set(key, emoji);
+  }
+  return [...ranked.values()].slice(0, limit);
+}

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { suggestionSchema } from "./schema/emojiPreferences";
+import { fillLimitSchema, type suggestionSchema } from "./schema/emojiPreferences";
 import { packIdSchema, stickerIdSchema } from "./schema/base";
 import type { FillEmptyEmojisInput } from "./schema/mutations";
 
@@ -14,7 +14,7 @@ const selectionAccessSchema = z
   .object({
     packId: packIdSchema,
     access: z.literal("selected"),
-    fillLimit: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+    fillLimit: fillLimitSchema.optional(),
     revision: z.string().min(1),
     stickerIds: z
       .array(stickerIdSchema)

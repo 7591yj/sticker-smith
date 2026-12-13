@@ -126,6 +126,13 @@ const stickerSmith: StickerSmithApi = {
     setEmojis: (input: SetStickerEmojisInput): Promise<StickerPackDetails> =>
       ipcRenderer.invoke("stickers.setEmojis", input),
     personalize: (input) => ipcRenderer.invoke("stickers.personalize", input),
+    autoFill: (input) => ipcRenderer.invoke("stickers.autoFill", input),
+    cancelAutoFill: (jobId) => ipcRenderer.invoke("stickers.cancelAutoFill", jobId),
+    onAutoFillProgress: (listener) => {
+      const wrapped = (_event: unknown, jobId: string, completed: number) => listener(jobId, completed);
+      ipcRenderer.on("stickers.autoFillProgress", wrapped);
+      return () => { ipcRenderer.off("stickers.autoFillProgress", wrapped); };
+    },
     fillEmptyEmojis: (input) =>
       ipcRenderer.invoke("stickers.fillEmptyEmojis", input),
     undoEmojiFill: (input) =>

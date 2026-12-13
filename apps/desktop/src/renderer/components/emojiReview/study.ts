@@ -1,5 +1,5 @@
 import { emojiListSchema } from "@sticker-smith/shared";
-import type { createRanker } from "./suggestions";
+import type { createRanker } from "../../../emojiSuggestions";
 
 // Development sessions only. Inference runs separately, before playback.
 export function studyRanker(

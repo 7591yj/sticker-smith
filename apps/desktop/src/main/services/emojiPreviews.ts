@@ -1,9 +1,33 @@
 import { execFile } from "node:child_process";
+import fs from "node:fs/promises";
+import path from "node:path";
 import { promisify } from "node:util";
-import type { BackendCommand } from "../services/converter/types";
-import type { validateOutputWithHash } from "../services/converter/validate";
+import type { StickerPackDetails, StickerItem } from "@sticker-smith/shared";
+import { isWithinDirectory } from "../utils/fsUtils";
+import { resolveBackendCommand } from "./converter/backendResolver";
+import type { BackendCommand } from "./converter/types";
+import { validateOutputWithHash } from "./converter/validate";
 
 const execute = promisify(execFile);
+
+export async function validatedMedia(
+  details: StickerPackDetails,
+  item: StickerItem | undefined,
+) {
+  if (!item?.sha256 || (item.downloadState && item.downloadState !== "ready"))
+    throw Error();
+  const root = await fs.realpath(details.pack.rootPath);
+  const file = await fs.realpath(item.absolutePath);
+  if (!isWithinDirectory(file, path.join(root, "webm"))) throw Error();
+  const mode =
+    !item.telegram && item.id === details.pack.iconStickerId
+      ? "icon"
+      : "sticker";
+  const backend = await resolveBackendCommand();
+  const output = await validateOutputWithHash(file, mode, backend);
+  if (output.sha256 !== item.sha256) throw Error();
+  return { output, backend };
+}
 
 // Decode the same bytes that passed the hash check, never reopen a path.
 export async function previewStrip(

@@ -16,7 +16,7 @@ import {
   storeAliases,
   storeHistory,
 } from "./preferences";
-import { wordsIn } from "./suggestions";
+import { wordsIn } from "../../../emojiSuggestions";
 
 type Aliases = ReturnType<typeof readAliases>;
 type Learning = ReturnType<typeof readLearning>;

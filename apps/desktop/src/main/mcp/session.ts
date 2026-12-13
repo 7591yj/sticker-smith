@@ -1,3 +1,4 @@
+import { rankedEmoji } from "../../emojiSuggestions";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -141,12 +142,7 @@ export class ReviewSession {
     const ids = new Set(grant.stickerIds);
     const assignments = batch.suggestions.map(({ stickerId, emojis }) => {
       if (!ids.delete(stickerId)) throw new ToolError("Selection changed.");
-      const ranked = new Map<string, string>();
-      for (const emoji of emojis) {
-        const key = emoji.replace(/[\ufe0e\ufe0f]/gu, "");
-        if (!ranked.has(key)) ranked.set(key, emoji);
-      }
-      return { stickerId, emojis: [...ranked.values()].slice(0, limit) };
+      return { stickerId, emojis: rankedEmoji(emojis, limit) };
     });
     if (assignments.length) {
       await this.library.fillEmptyEmojis({ packId, assignments }, (current) => {

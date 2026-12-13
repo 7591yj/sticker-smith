@@ -1,5 +1,3 @@
-import fs from "node:fs/promises";
-import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -15,14 +13,11 @@ import {
 } from "@sticker-smith/shared";
 import { draftCommands } from "../draftCommands";
 import type { ConverterService } from "../services/converter/service";
-import { validateOutputWithHash } from "../services/converter/validate";
-import { resolveBackendCommand } from "../services/converter/backendResolver";
 import {
   getPackStickers,
   validateTelegramPackStickers,
 } from "../services/telegram/pack/updateStickers";
-import { isWithinDirectory } from "../utils/fsUtils";
-import { previewStrip } from "./previews";
+import { previewStrip, validatedMedia } from "../services/emojiPreviews";
 import { type ReviewSession, ToolError } from "./session";
 
 const project = listStickersSchema.strict();
@@ -186,20 +181,9 @@ export function createDraftServer(
     const visible = session.visibleStickers(grant, details);
     if (preview) guard(grant, preview.revision)(details.pack.updatedAt);
     const item = visible.find((s) => s.id === stickerId);
-    if (!item?.sha256 || (item.downloadState && item.downloadState !== "ready"))
-      throw Error();
-    const root = await fs.realpath(details.pack.rootPath);
-    const file = await fs.realpath(item.absolutePath);
-    if (!isWithinDirectory(file, path.join(root, "webm"))) throw Error();
-    const mode =
-      !item.telegram && item.id === details.pack.iconStickerId
-        ? "icon"
-        : "sticker";
-    const backend = await resolveBackendCommand();
-    const output = await validateOutputWithHash(file, mode, backend);
+    const result = await validatedMedia(details, item);
     session.check(grant);
-    if (output.sha256 !== item.sha256) throw Error();
-    return { output, backend };
+    return result;
   }
 
   server.registerTool(

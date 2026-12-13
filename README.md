@@ -97,27 +97,60 @@ forgets the examples and keeps saved tags, aliases and other packs intact.
 See [the offline evaluation guide](scripts/emoji-review.md) for the development
 experiment and the creator study still needed before considering downloads.
 
+## Auto-fill selected stickers
+
+Select stickers in the gallery and open **Auto-fill emoji**. Only converted,
+untagged stickers are eligible. Each new request starts with **Local** and
+one emoji per sticker. Expand **Emoji per sticker** to save up to two or three
+different matches in ranked order.
+
+- **Local** runs on this device. Choose **Auto-fill locally** to use the
+  same filename, alias, learning and optional vision suggestions as review.
+  Without model weights, the app uses local text suggestions. It never
+  switches to a remote model automatically.
+- **Astra** works directly with a signed-in Codex CLI that has access to
+  GPT-6.3 Astra. Choose **Send to Astra & fill** to send only numbered
+  previews of this selection to OpenAI and use your Codex allowance. No MCP
+  connection or clipboard step is needed. Cancel stops remaining work but
+  cannot recall images already sent.
+- **MCP** uses an already connected agent and its copied prompt, described
+  below. You can also skip auto-fill and edit emoji directly on any card.
+
+The app saves a completed fill in one operation and shows the requested
+stickers in the gallery. Click an emoji to correct it in the usual picker.
+The correction count compares current tags with the automatic choices for
+this batch and stays on this device. **Undo fill** removes unchanged automatic
+tags and preserves corrections. **Done** restores the previous view and ends
+batch undo. Automatic choices never train local learning. Skips stay empty.
+
+### Direct Astra setup
+
+Install the Codex CLI and run `codex login` once. The app looks for `codex`
+on the executable path. To use another installation, set
+`STICKER_SMITH_CODEX` to the absolute executable path when launching the app.
+Use a native executable on Windows. Tested with Codex CLI 0.177.3 on macOS.
+
+Sticker Smith calls `codex exec` with medium reasoning, an ephemeral session,
+a read-only sandbox and a structured output schema. It skips user configuration
+and disables shell tools, hooks, apps and web search. Each call includes at
+most six PNG previews with up to three frames each. Sticker Smith uses a
+temporary directory for these files and removes it after each call. The prompt
+does not include pack names, original paths, saved tags or learning examples.
+A failed batch or changed draft prevents the fill from being saved.
+
 ## Ask a connected agent to suggest emoji
 
 Choose **Connect agent** in the sidebar and copy the MCP settings into a
 client that supports image results. Start the server in your client.
 Connecting alone shares no stickers. Your agent may send images to its provider.
 
-1. Select stickers in the gallery and click **Ask agent for selected**. Only
-   untagged stickers with ready previews are eligible.
-2. Check the connected client and the selection. The default is the first
-   emoji per sticker. Expand **Emoji per sticker** for up to two or three
-   ranked choices. Each new request starts at one.
-3. Choose **Share previews & auto-fill**, paste the copied request into the
-   agent and keep the dialog open. The agent receives the pack name, selected
-   IDs and up to three preview frames per sticker. It cannot read WebMs, inspect
-   other stickers, directly edit the draft or request a release. Closing the
-   dialog ends sharing. Images already received cannot be recalled.
-4. Sticker Smith saves the results together and ends sharing. The gallery
-   shows just the requested stickers. Click an emoji to correct it in the
-   usual editor. **Undo fill** clears unchanged automatic tags and keeps
-   corrections. **Done** returns to the full view and ends batch undo.
-   Skipped stickers stay empty. Automatic tags never train local learning.
+Select stickers and choose **Auto-fill emoji → MCP**. Check the connected
+client, selection and emoji limit. Choose **Share previews & auto-fill**,
+paste the copied request into the agent and keep the dialog open. The agent
+receives the pack name, selected IDs and up to three preview frames per
+sticker. Selection access does not allow reading WebMs, inspecting other
+stickers, directly editing the draft or requesting a release. Completion or
+closing the dialog ends access. Sent images cannot be recalled.
 
 For individual approval before saving, use **Review emoji → Agent-assisted**
 instead. You can share the selection or, with no selection, the current

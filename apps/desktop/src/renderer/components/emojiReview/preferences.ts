@@ -4,7 +4,7 @@ import {
   packLearningSchema,
   type StickerItem,
 } from "@sticker-smith/shared";
-import { filenameWords } from "./suggestions";
+import { filenameWords } from "../../../emojiSuggestions";
 
 const manualKey = "emoji-review.manual.v1";
 

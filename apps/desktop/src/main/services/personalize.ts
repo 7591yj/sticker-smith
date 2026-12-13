@@ -61,7 +61,7 @@ export function parsePredictions(text: string) {
   );
 }
 
-async function predict(
+export async function predictLocal(
   library: Pick<LibraryService, "getPack">,
   input: PersonalizeInput,
   signal: AbortSignal,
@@ -118,7 +118,7 @@ export function createPersonalizer(library: Pick<LibraryService, "getPack">) {
     const job = new AbortController();
     active = job;
     try {
-      return await predict(library, input, job.signal);
+      return await predictLocal(library, input, job.signal);
     } catch {
       if (job.signal.aborted) return null;
       throw Error("Local vision unavailable.");
