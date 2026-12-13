@@ -197,6 +197,11 @@ export function StickerList({
       />
       <DeleteStickersDialog
         stickerIds={deleteStickerIds}
+        remoteCount={
+          stickers.filter(
+            (item) => item.telegram && deleteStickerIds?.includes(item.id),
+          ).length
+        }
         onClose={() => setDeleteStickerIds(null)}
         onConfirm={handleDeleteConfirm}
       />

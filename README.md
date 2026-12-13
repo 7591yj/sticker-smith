@@ -73,6 +73,10 @@ still be read. Signing out clears the saved account secrets.
 - Sync skips unpublished edits. Signing out archives mirrors in
   `telegram/drafts/<user-id>/`. Sync after signing back into that account
   restores them. If the app cannot identify the user, check `trash/`.
+- If an upload stops after creation, retry with the same pack, title, short
+  name and media. Keep the hidden `.publish-*.json` receipt with the pack.
+  When creation is unconfirmed or the remote pack has changed, check the
+  Telegram set before trying again. There is no automatic conflict merge.
 - Imports keep originals and derived WebM files separately. **Repair media**
   retries failed conversions and saves the available bytes before fixing a
   mislabeled early-v4 file. Reimport an original if the managed file is gone.

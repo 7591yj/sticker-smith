@@ -1,169 +1,131 @@
-import type { StickerPackDetails } from "@sticker-smith/shared";
+import {
+  hashEmojiList,
+  telegramRequiredEmojiListSchema,
+  type StickerPackDetails,
+} from "@sticker-smith/shared";
+import { validatePackFiles } from "../../converter/validate";
+import type { TelegramRemoteStickerSet } from "../tdlib/service";
 
-import { collectTelegramStickerSignatures } from "../stickerSignatures";
-import { pathExists } from "../../../utils/fsUtils";
-import { findSticker } from "../../../utils/stickerQueries";
-import type { StickerSticker } from "./mutationTypes";
-
-export function getStickerStickers(details: StickerPackDetails) {
+export function getPackStickers(details: StickerPackDetails) {
   return details.stickers
-    .filter((sticker) => {
-      if (sticker.id === details.pack.iconStickerId) {
-        return false;
-      }
-
-      if (sticker.telegram) {
-        return true;
-      }
-
-      return (
-        sticker.emojiList.length > 0 ||
-        findSticker(details.stickers, sticker.id) !== undefined
-      );
-    })
-    .sort(
-      (left, right) => left.order - right.order || left.id.localeCompare(right.id),
-    );
+    .filter((item) => item.id !== details.pack.iconStickerId || item.telegram)
+    .sort((a, b) => a.order - b.order);
 }
-
 export function getIconSticker(details: StickerPackDetails) {
-  return details.pack.iconStickerId
-    ? findSticker(details.stickers, details.pack.iconStickerId) ?? null
-    : null;
-}
-
-export function assertTelegramMirrorHasStickers(
-  stickerStickers: readonly StickerSticker[],
-) {
-  if (stickerStickers.length === 0) {
-    throw new Error(
-      "Telegram packs must keep at least one sticker. Deleting the entire sticker set is not supported by Update.",
-    );
-  }
+  return details.stickers.find(
+    (item) => item.id === details.pack.iconStickerId && !item.telegram,
+  );
 }
 
 export async function validateTelegramPackStickers(
   details: StickerPackDetails,
-  options: { operation: "upload" | "update"; requireIconSticker: boolean },
+  title: string,
 ) {
-  const stickerStickers = getStickerStickers(details);
-  const mismatchMessage = `Pack stickers are out of sync. Refresh the pack or add the missing stickers again before Telegram ${options.operation}.`;
-
-  for (const sticker of stickerStickers) {
-    const matchingSticker = findSticker(details.stickers, sticker.id);
-    if (!matchingSticker) {
-      if (options.operation === "upload") {
-        throw new Error(
-          `Sticker file for ${sticker.relativePath} is missing. Add the sticker again before Telegram upload.`,
-        );
-      }
-
-      throw new Error(
-        `Sticker file for ${sticker.relativePath} is missing. Add the sticker again before Telegram update.`,
+  const items = getPackStickers(details);
+  if (details.stickers.some((s) => s.pendingIcon))
+    throw Error("Finish repairing the cover before uploading.");
+  if (!items.length || items.length > 120)
+    throw Error("Choose between 1 and 120 stickers.");
+  if (!title.trim() || [...title].length > 64)
+    throw Error("Use a title with 1 to 64 characters.");
+  if (
+    details.pack.iconStickerId &&
+    !details.stickers.some((item) => item.id === details.pack.iconStickerId)
+  )
+    throw Error("Choose the missing cover again.");
+  for (const item of items) {
+    if (!telegramRequiredEmojiListSchema.safeParse(item.emojiList).success)
+      throw Error(
+        `Choose valid emoji for ${item.originalFileName ?? item.relativePath} before upload.`,
       );
-    }
   }
-
-  const iconSticker = getIconSticker(details);
-  if (iconSticker) {
-    if (details.pack.iconStickerId === null || iconSticker.id !== details.pack.iconStickerId) {
-      throw new Error(mismatchMessage);
-    }
-  } else if (options.requireIconSticker && details.pack.iconStickerId !== null) {
-    throw new Error(
-      `The selected icon file is missing. Choose the icon again before Telegram ${options.operation}.`,
-    );
-  }
+  await validatePackFiles(details);
+  return items;
 }
 
-export async function ensureStickerFileExists(absolutePath: string, description: string) {
-  if (!(await pathExists(absolutePath))) {
-    throw new Error(`${description} is missing at ${absolutePath}.`);
-  }
-}
-
-export function assertStickerHasEmojis(
-  sticker: { emojiList: readonly string[]; relativePath: string },
-  context: string,
+export function assertRemoteBaseline(
+  details: StickerPackDetails,
+  remote: TelegramRemoteStickerSet,
 ) {
-  if (sticker.emojiList.length === 0) {
-    throw new Error(
-      `Every sticker must have at least one emoji before ${context}. Missing emoji for ${sticker.relativePath}.`,
-    );
-  }
-}
-
-export function getDuplicateLocalStickerStickerIds(details: StickerPackDetails) {
-  const stickerStickers = getStickerStickers(details);
-  const remoteSignatures = getRemoteStickerSignatures(details, stickerStickers);
-
-  return new Set(
-    stickerStickers
-      .filter((sticker) => isDuplicateLocalSticker(details, sticker, remoteSignatures))
-      .map((sticker) => sticker.id),
+  const { telegram, name } = details.pack;
+  const conflict = Error(
+    "Telegram changed since the last sync. Local edits were kept. Compare the pack with Telegram before retrying.",
   );
-}
-
-function getRemoteStickerSignatures(
-  details: StickerPackDetails,
-  stickerStickers: readonly StickerSticker[],
-) {
-  const remoteSignatures = new Set<string>();
-
-  for (const sticker of stickerStickers) {
-    if (!sticker.telegram) {
-      continue;
-    }
-
-    const telegramSticker = sticker as StickerSticker & {
-      telegram: NonNullable<StickerSticker["telegram"]>;
-    };
-    for (const signature of collectExistingRemoteStickerSignatures(
-      details,
-      telegramSticker,
-    )) {
-      remoteSignatures.add(signature);
-    }
-  }
-
-  return remoteSignatures;
-}
-
-function collectExistingRemoteStickerSignatures(
-  details: StickerPackDetails,
-  sticker: StickerSticker & { telegram: NonNullable<StickerSticker["telegram"]> },
-) {
-  const output = findSticker(details.stickers, sticker.id);
-  return collectTelegramStickerSignatures({
-    emojis: sticker.emojiList,
-    sha256Values: [
-      sticker.telegram.baselineStickerHash ?? null,
-      output?.sha256 ?? null,
-    ],
-  }).filter(Boolean);
-}
-
-function isDuplicateLocalSticker(
-  details: StickerPackDetails,
-  sticker: StickerSticker,
-  remoteSignatures: ReadonlySet<string>,
-) {
-  if (sticker.telegram) {
-    return false;
-  }
-
-  return collectLocalStickerSignatures(details, sticker).some((signature) =>
-    remoteSignatures.has(signature),
+  if (
+    !telegram ||
+    remote.stickerSetId !== telegram.stickerSetId ||
+    remote.format !== "video" ||
+    !remote.shortName ||
+    (telegram.shortName && remote.shortName !== telegram.shortName) ||
+    (remote.title !== name && remote.title !== telegram.baselineTitle)
+  )
+    throw conflict;
+  const desired = getPackStickers(details).flatMap((item) =>
+    item.telegram
+      ? [{ ...item.telegram, desired: hashEmojiList(item.emojiList) }]
+      : [],
   );
+  const targets = new Map(
+    desired.map((item) => [item.stickerId, item.desired]),
+  );
+  const pending = telegram.pendingRemovals ?? [];
+  const known = [...desired, ...pending];
+  const byId = new Map(known.map((item) => [item.stickerId, item]));
+  if (
+    byId.size !== known.length ||
+    new Set(remote.stickers.map((item) => item.stickerId)).size !==
+      remote.stickers.length
+  )
+    throw conflict;
+  for (const item of remote.stickers) {
+    const saved = byId.get(item.stickerId);
+    if (
+      !saved ||
+      !item.fileId ||
+      (saved.fileUniqueId
+        ? saved.fileUniqueId !== item.fileUniqueId
+        : saved.fileId !== item.fileId)
+    )
+      throw conflict;
+    const tags = hashEmojiList(item.emojiList);
+    if (
+      tags !== saved.baselineEmojiHash &&
+      tags !== targets.get(item.stickerId)
+    )
+      throw conflict;
+  }
+  const retained = remote.stickers.filter((item) =>
+    targets.has(item.stickerId),
+  );
+  if (retained.length !== desired.length) throw conflict;
+  const original = desired.slice().sort((a, b) => a.position - b.position);
+  const matches = (order: typeof desired) =>
+    retained.every((item, i) => item.stickerId === order[i]?.stickerId);
+  if (!matches(original) && !matches(desired)) throw conflict;
 }
 
-function collectLocalStickerSignatures(
+export function verifyRemoteContents(
   details: StickerPackDetails,
-  sticker: StickerSticker,
+  remote: TelegramRemoteStickerSet,
+  title: string,
+  shortName: string,
 ) {
-  const output = findSticker(details.stickers, sticker.id);
-  return collectTelegramStickerSignatures({
-    emojis: sticker.emojiList,
-    sha256Values: [output?.sha256 ?? null],
-  });
+  const items = getPackStickers(details);
+  if (
+    remote.shortName !== shortName ||
+    remote.title !== title ||
+    remote.format !== "video" ||
+    remote.stickers.length !== items.length ||
+    items.some((item, index) => {
+      const server = remote.stickers[index];
+      return (
+        !server ||
+        (item.telegram && server.stickerId !== item.telegram.stickerId) ||
+        hashEmojiList(item.emojiList) !== hashEmojiList(server.emojiList)
+      );
+    })
+  )
+    throw Error(
+      "Telegram did not confirm the expected pack, order and emoji. The draft has been kept.",
+    );
 }

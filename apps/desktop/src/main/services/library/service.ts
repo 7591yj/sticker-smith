@@ -101,6 +101,17 @@ export class LibraryService {
     return details.pack;
   }
 
+  async checkpointTelegramUpdate(details: StickerPackDetails) {
+    return this.mutatePackRecord(details.pack.id, (record) => {
+      if (!record.telegram || record.updatedAt !== details.pack.updatedAt)
+        throw Error("Draft changed during update. Local edits were kept.");
+      record.telegram = details.pack.telegram;
+      for (const item of details.stickers)
+        findStickerOrThrow(record, item.id).telegram = item.telegram;
+      markTelegramMirrorStale(record);
+    });
+  }
+
   async archiveTelegramPacks(accountId?: number) {
     for (const pack of await this.listPacks()) {
       if (pack.source === "telegram")
@@ -262,7 +273,6 @@ export class LibraryService {
 
   async upsertTelegramMirror(input: Parameters<TelegramMirrorStore["upsertTelegramMirror"]>[0]) { return this.telegramMirrorStore.upsertTelegramMirror(input); }
   async writeTelegramStickerFile(input: { packId: string; stickerId: string; sourceFilePath: string; relativePath?: string; baselineStickerHash?: string | null; baselineEmojiHash?: string | null }) { return this.telegramMirrorStore.writeTelegramStickerFile(input); }
-  async updateStickerTelegramBaseline(input: { packId: string; stickerId: string; baselineStickerHash?: string | null; baselineEmojiHash?: string | null }) { return this.telegramMirrorStore.updateStickerTelegramBaseline(input); }
   async setTelegramStickerDownloadState(input: Parameters<TelegramMirrorStore["setTelegramStickerDownloadState"]>[0]) { return this.telegramMirrorStore.setTelegramStickerDownloadState(input); }
   async updateTelegramMirrorMetadata(input: Parameters<TelegramMirrorStore["updateTelegramMirrorMetadata"]>[0]) { return this.telegramMirrorStore.updateTelegramMirrorMetadata(input); }
   async syncTelegramThumbnail(input: Parameters<TelegramMirrorStore["syncTelegramThumbnail"]>[0]) { return this.telegramMirrorStore.syncTelegramThumbnail(input); }
