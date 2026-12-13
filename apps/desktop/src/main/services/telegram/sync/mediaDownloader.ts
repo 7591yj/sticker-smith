@@ -11,8 +11,6 @@ import {
 } from "./thumbnailUtils";
 
 export class TelegramPackMediaDownloader {
-  private readonly activePackDownloads = new Map<string, Promise<void>>();
-
   constructor(
     private readonly options: TelegramSyncServiceOptions,
     private readonly activeDownloads: ActiveDownloadMap,
@@ -21,32 +19,19 @@ export class TelegramPackMediaDownloader {
     ) => Promise<TelegramRemoteStickerSet>,
   ) {}
 
-  async downloadPackMedia(input: { packId: string; force?: boolean }) {
-    const existingDownload = this.activePackDownloads.get(input.packId);
-    if (existingDownload) return existingDownload;
-
-    const downloadPromise = this.downloadPackMediaInternal(input);
-    this.activePackDownloads.set(input.packId, downloadPromise);
-
-    try {
-      await downloadPromise;
-    } finally {
-      if (this.activePackDownloads.get(input.packId) === downloadPromise) {
-        this.activePackDownloads.delete(input.packId);
-      }
-    }
-  }
-
-  private async downloadPackMediaInternal(input: {
+  async downloadPackMedia(input: {
     packId: string;
     force?: boolean;
+    remoteSet?: TelegramRemoteStickerSet;
   }) {
     await this.options.auth.requireConnectedState();
     const details = await this.options.libraryService.getPack(input.packId);
     const stickerSetId = this.requireDownloadableStickerSetId(details);
-    const remoteSet = await this.getRemoteStickerSetOrThrow(stickerSetId);
+    const remoteSet =
+      input.remoteSet ?? (await this.getRemoteStickerSetOrThrow(stickerSetId));
 
-    await this.backfillTelegramThumbnail(details, remoteSet);
+    if (!details.pack.telegram?.coverChanged)
+      await this.backfillTelegramThumbnail(details, remoteSet);
     await this.downloadStickerAssets({
       details,
       stickerSetId,
@@ -108,6 +93,13 @@ export class TelegramPackMediaDownloader {
     for (const asset of input.details.stickers) {
       if (!asset.telegram || (!input.force && asset.downloadState === "ready"))
         continue;
+      const remote = remoteByStickerId.get(asset.telegram.stickerId);
+      if (
+        (asset.sha256 && asset.sha256 !== asset.telegram.baselineStickerHash) ||
+        (asset.telegram.fileUniqueId &&
+          remote?.fileUniqueId !== asset.telegram.fileUniqueId)
+      )
+        throw Error("A sticker changed. Local media was kept.");
       await this.downloadStickerAsset({
         packId: input.details.pack.id,
         stickerSetId: input.stickerSetId,

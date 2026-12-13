@@ -15,7 +15,6 @@ function refreshSelectedPackDetails(
     "pack_sync_started",
     "pack_sync_completed",
     "pack_sync_failed",
-    "file_download_progress",
     "update_started",
     "update_finished",
     "update_failed",

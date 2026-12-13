@@ -53,7 +53,12 @@ export function SyncWarningDialog({ open, packs, onConfirm, onCancel }: Props) {
         <Button size="small" onClick={onCancel}>
           {appTokens.copy.actions.cancel}
         </Button>
-        <Button size="small" variant="contained" color="error" onClick={onConfirm}>
+        <Button
+          size="small"
+          variant="contained"
+          color="primary"
+          onClick={onConfirm}
+        >
           {appTokens.copy.actions.sync}
         </Button>
       </DialogActions>

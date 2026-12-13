@@ -115,6 +115,8 @@ export class TelegramAuthActions {
   }
 
   async logout(): Promise<TelegramState> {
+    const { sessionUser } = await this.readState();
+    await this.libraryService.archiveTelegramPacks(sessionUser?.id);
     try {
       await this.tdlibService.logout();
     } catch {
@@ -127,14 +129,6 @@ export class TelegramAuthActions {
       recursive: true,
       force: true,
     });
-    const telegramPacks = (await this.libraryService.listPacks()).filter(
-      (pack) => pack.source === "telegram",
-    );
-    await Promise.all(
-      telegramPacks.map((pack) =>
-        this.libraryService.deletePack({ packId: pack.id }),
-      ),
-    );
     const next = createDefaultState();
     await this.writeState(next);
     this.emit({ type: "auth_state_changed", state: toPublicState(next) });

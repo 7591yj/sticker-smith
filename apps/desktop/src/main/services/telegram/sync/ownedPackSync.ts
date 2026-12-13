@@ -7,31 +7,14 @@ export async function runOwnedPackSync(
   syncRemoteStickerSet: (
     stickerSet: TelegramRemoteStickerSet,
   ) => Promise<string>,
-): Promise<void> {
-  await options.auth.requireConnectedState();
+) {
+  const state = await options.auth.requireConnectedState();
+  if (!state.sessionUser?.id)
+    throw Error("Wait for the Telegram session before syncing.");
+  await options.libraryService.restoreTelegramDrafts(state.sessionUser.id);
   options.emit({ type: "sync_started" });
 
   const stickerSets = await options.auth.tdlibService.getOwnedStickerSets();
-  const packIds = await syncOwnedStickerSets(
-    options,
-    stickerSets,
-    syncRemoteStickerSet,
-  );
-  await deleteUnownedTelegramPacks(
-    options,
-    new Set(stickerSets.map((set) => set.stickerSetId)),
-  );
-
-  options.emit({ type: "sync_finished", packIds });
-}
-
-async function syncOwnedStickerSets(
-  options: TelegramSyncServiceOptions,
-  stickerSets: TelegramRemoteStickerSet[],
-  syncRemoteStickerSet: (
-    stickerSet: TelegramRemoteStickerSet,
-  ) => Promise<string>,
-) {
   const packIds: string[] = [];
 
   for (const stickerSet of stickerSets) {
@@ -42,7 +25,8 @@ async function syncOwnedStickerSets(
     }
   }
 
-  return packIds;
+  // A missing entry in a paginated response is no reason to delete a local pack.
+  options.emit({ type: "sync_finished", packIds });
 }
 
 async function markOwnedPackSyncFailed(
@@ -68,21 +52,4 @@ async function markOwnedPackSyncFailed(
     stickerSetId: stickerSet.stickerSetId,
     error: message,
   });
-}
-
-async function deleteUnownedTelegramPacks(
-  options: TelegramSyncServiceOptions,
-  stickerSetIds: Set<string>,
-) {
-  const existingTelegramPacks = (
-    await options.libraryService.listPacks()
-  ).filter((pack) => pack.source === "telegram");
-  await Promise.all(
-    existingTelegramPacks
-      .filter((pack) => {
-        const stickerSetId = pack.telegram?.stickerSetId;
-        return stickerSetId ? !stickerSetIds.has(stickerSetId) : false;
-      })
-      .map((pack) => options.libraryService.deletePack({ packId: pack.id })),
-  );
 }

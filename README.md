@@ -73,6 +73,9 @@ still be read. Signing out clears the saved account secrets.
 - Deleted projects move to `trash/` in the library root. With the app closed,
   move a project folder back into `packs/` to restore it. Keep only one active
   copy per pack ID. Trash and archived drafts use disk space until removed.
+- Sync skips unpublished edits. Signing out archives mirrors in
+  `telegram/drafts/<user-id>/`. Sync after signing back into that account
+  restores them. If the app cannot identify the user, check `trash/`.
 - Imports keep originals and derived WebM files separately. **Repair media**
   retries failed conversions and saves the available bytes before fixing a
   mislabeled early-v4 file. Reimport an original if the managed file is gone.

@@ -1,3 +1,4 @@
+import { hashEmojiList } from "@sticker-smith/shared";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { StickerPackRecord } from "@sticker-smith/shared";
@@ -54,17 +55,6 @@ function resolveMirrorStickerBaselineHash(
   );
 }
 
-function resolveMirrorStickerBaselineEmojiHash(
-  stickerInput: TelegramMirrorStickerInput,
-  existing?: StickerRecord,
-) {
-  return (
-    existing?.telegram?.baselineEmojiHash ??
-    stickerInput.telegram.baselineEmojiHash ??
-    null
-  );
-}
-
 function buildTelegramMetadata(
   stickerInput: TelegramMirrorStickerInput,
   existing: StickerRecord | undefined,
@@ -76,10 +66,7 @@ function buildTelegramMetadata(
       stickerInput,
       existing,
     ),
-    baselineEmojiHash: resolveMirrorStickerBaselineEmojiHash(
-      stickerInput,
-      existing,
-    ),
+    baselineEmojiHash: hashEmojiList(stickerInput.emojiList),
     position: order,
   };
 }
@@ -130,7 +117,12 @@ function buildTelegramMirrorSticker(input: {
   now: string;
 }): StickerRecord {
   const { stickerInput, existingByTelegramId, packId, order, now } = input;
-  const existing = existingByTelegramId.get(stickerInput.telegram.stickerId);
+  const prior = existingByTelegramId.get(stickerInput.telegram.stickerId);
+  const existing =
+    prior?.telegram?.fileUniqueId &&
+    prior.telegram.fileUniqueId !== stickerInput.telegram.fileUniqueId
+      ? undefined
+      : prior;
   const id = resolveMirrorStickerId(stickerInput, existing);
 
   return {
@@ -142,6 +134,7 @@ function buildTelegramMirrorSticker(input: {
       stickerInput,
       existing,
     ),
+    sourceRelativePath: existing?.sourceRelativePath,
     ...buildStoredStickerFields(stickerInput, existing, now),
     telegram: buildTelegramMetadata(stickerInput, existing, order),
   };
@@ -204,6 +197,7 @@ function buildMirrorTelegramSummary(input: BuildMirrorRecordInput) {
     stickerSetId: upsertInput.stickerSetId,
     shortName: upsertInput.shortName,
     title: upsertInput.title,
+    baselineTitle: upsertInput.title,
     format: upsertInput.format,
     thumbnailPath: storedThumbnailPath,
     syncState: upsertInput.syncState,

@@ -8,7 +8,6 @@ import {
 } from "../../../pack/repository";
 import { markStickerFileReady } from "../../../pack/stickerFileState";
 import { pathExists, sha256ForFile } from "../../../../utils/fsUtils";
-import { stickerRelativePath } from "./stickerPaths";
 import type { StickerRecord } from "./types";
 
 function markMissingIfReady(sticker: StickerRecord) {
@@ -73,7 +72,7 @@ export async function writeTelegramStickerFile(
   return repo.withPackMutationLock(input.packId, async () => {
     const { record, rootPath } = await repo.readPackRecordById(input.packId);
     const sticker = requireSticker(record, input.stickerId);
-    const relativePath = input.relativePath ?? stickerRelativePath(sticker.id);
+    const relativePath = input.relativePath ?? sticker.relativePath;
     const absolutePath = path.join(
       resolvePackPaths(rootPath).outputRoot,
       relativePath,

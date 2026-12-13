@@ -16,6 +16,7 @@ export interface TelegramMirrorStickerInput {
 }
 
 export interface TelegramMirrorUpsertInput {
+  expectedRevision?: string;
   stickerSetId: string;
   title: string;
   shortName: string;

@@ -44,8 +44,9 @@ export const appCopy = {
     renamePack: "Rename Pack",
     telegramPublish: "Telegram Publish",
     telegramSetup: "Telegram Setup",
-    syncWarningTitle: "Unsaved changes will be lost",
-    syncWarningDescription: "Syncing will overwrite local edits in the following packs:",
+    syncWarningTitle: "Keep local edits",
+    syncWarningDescription:
+      "Sync will skip these packs to keep your unpublished changes:",
     packName: "Pack name",
   },
   emptyStates: {

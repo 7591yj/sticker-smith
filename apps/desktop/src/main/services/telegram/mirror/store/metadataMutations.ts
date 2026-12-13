@@ -19,8 +19,12 @@ export async function updateTelegramMirrorMetadata(
     const { record, rootPath } = await repo.readPackRecordById(input.packId);
     if (!record.telegram)
       throw new Error(`Pack is not a Telegram mirror: ${input.packId}`);
+    if (record.telegram.syncState === "stale") record.telegram.dirty = true;
     if (input.syncState !== undefined)
-      record.telegram.syncState = input.syncState;
+      record.telegram.syncState =
+        record.telegram.dirty && input.syncState === "idle"
+          ? "stale"
+          : input.syncState;
     if (input.lastSyncedAt !== undefined)
       record.telegram.lastSyncedAt = input.lastSyncedAt;
     if (input.lastSyncError !== undefined)

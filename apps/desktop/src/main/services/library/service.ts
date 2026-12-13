@@ -92,10 +92,24 @@ export class LibraryService {
     const details = await this.mutatePackRecord(input.packId, (record) => {
       record.name = input.name;
       record.slug = slugify(input.name);
-      if (record.telegram) record.telegram.title = input.name;
+      if (record.telegram) {
+        record.telegram.baselineTitle ??= record.telegram.title;
+        record.telegram.title = input.name;
+      }
       markTelegramMirrorStale(record);
     });
     return details.pack;
+  }
+
+  async archiveTelegramPacks(accountId?: number) {
+    for (const pack of await this.listPacks()) {
+      if (pack.source === "telegram")
+        await this.repo.archive(pack.id, accountId);
+    }
+  }
+
+  restoreTelegramDrafts(accountId: number) {
+    return this.repo.restoreTelegramDrafts(accountId);
   }
 
   async deletePack(input: { packId: string }) {

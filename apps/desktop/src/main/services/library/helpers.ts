@@ -122,6 +122,7 @@ export function findStickerOrThrow(record: StickerPackRecord, stickerId: string)
 
 export function markTelegramMirrorStale(record: StickerPackRecord) {
   if (record.telegram && record.telegram.syncState !== "unsupported") {
+    record.telegram.dirty = true;
     record.telegram.syncState = "stale";
     record.telegram.lastSyncError = null;
   }
@@ -139,7 +140,10 @@ export function setPackIconSticker(record: StickerPackRecord, rootPath: string, 
   record.iconStickerId = stickerId;
   const sticker = stickerId ? findStickerOrThrow(record, stickerId) : null;
   if (record.telegram) {
-    record.telegram.thumbnailPath = sticker ? path.join(resolvePackPaths(rootPath).outputRoot, sticker.relativePath) : null;
+    record.telegram.coverChanged = true;
+    record.telegram.thumbnailPath = sticker
+      ? path.join(resolvePackPaths(rootPath).outputRoot, sticker.relativePath)
+      : null;
   }
   markTelegramMirrorStale(record);
 }
@@ -184,17 +188,24 @@ export async function applyConversionResult(
 }
 
 export function telegramPackHasPendingEdits(record: StickerPackRecord) {
-  if (!record.telegram || record.telegram.syncState === "unsupported") return false;
-  if (record.telegram.syncState === "stale") return true;
+  if (!record.telegram || record.telegram.syncState === "unsupported")
+    return false;
+  if (
+    record.telegram.dirty ||
+    record.telegram.pendingRemovals?.length ||
+    record.telegram.syncState === "stale"
+  )
+    return true;
 
   return record.stickers.some((sticker) => {
-    if (sticker.downloadState === "failed") return false;
-    if (sticker.downloadState === "missing") return true;
-    if (sticker.emojiList.length === 0) return true;
-    if (!sticker.telegram) return false;
+    if (!sticker.telegram) return true;
     const baselineEmojiHash =
       sticker.telegram.baselineEmojiHash ?? hashEmojiList(sticker.emojiList);
-    if (sticker.sha256 !== sticker.telegram.baselineStickerHash) return true;
+    if (
+      sticker.sha256 &&
+      sticker.sha256 !== sticker.telegram.baselineStickerHash
+    )
+      return true;
     if (hashEmojiList(sticker.emojiList) !== baselineEmojiHash) return true;
     if (sticker.order !== sticker.telegram.position) return true;
     return false;
@@ -206,7 +217,23 @@ export function removeStickers(record: StickerPackRecord, stickerIds: string[]) 
   const removed = record.stickers.filter((sticker) => ids.has(sticker.id));
   if (removed.length !== ids.size) throw new Error("Sticker not found");
 
+  if (record.telegram) {
+    for (const sticker of removed) {
+      if (!sticker.telegram) continue;
+      const removals = record.telegram.pendingRemovals ??= [];
+      removals.push({
+        ...sticker.telegram,
+        baselineEmojiHash: sticker.telegram.baselineEmojiHash ?? hashEmojiList(sticker.emojiList),
+      });
+    }
+  }
   record.stickers = record.stickers.filter((sticker) => !ids.has(sticker.id));
-  if (record.iconStickerId && ids.has(record.iconStickerId)) record.iconStickerId = null;
+  if (record.iconStickerId && ids.has(record.iconStickerId)) {
+    record.iconStickerId = null;
+    if (record.telegram) {
+      record.telegram.coverChanged = true;
+      record.telegram.thumbnailPath = null;
+    }
+  }
   return removed;
 }
