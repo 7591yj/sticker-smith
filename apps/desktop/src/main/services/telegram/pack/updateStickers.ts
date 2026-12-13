@@ -47,7 +47,8 @@ export function assertRemoteBaseline(
   details: StickerPackDetails,
   remote: TelegramRemoteStickerSet,
 ) {
-  const { telegram, name } = details.pack;
+  const { telegram } = details.pack;
+  const name = details.pack.telegramTitle ?? details.pack.name;
   const conflict = Error(
     "Telegram changed since the last sync. Local edits were kept. Compare the pack with Telegram before retrying.",
   );

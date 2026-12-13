@@ -66,6 +66,7 @@ function buildTelegramMetadata(
       stickerInput,
       existing,
     ),
+    baselineEmojis: stickerInput.emojiList,
     baselineEmojiHash: hashEmojiList(stickerInput.emojiList),
     position: order,
   };
@@ -79,11 +80,17 @@ function resolveStoredSha256(existing?: StickerRecord) {
   return existing?.sha256 ?? null;
 }
 
-function resolveStoredImportedAt(existing: StickerRecord | undefined, now: string) {
+function resolveStoredImportedAt(
+  existing: StickerRecord | undefined,
+  now: string,
+) {
   return existing?.importedAt ?? now;
 }
 
-function resolveStoredUpdatedAt(existing: StickerRecord | undefined, now: string) {
+function resolveStoredUpdatedAt(
+  existing: StickerRecord | undefined,
+  now: string,
+) {
   return existing?.updatedAt ?? now;
 }
 
@@ -134,6 +141,7 @@ function buildTelegramMirrorSticker(input: {
       stickerInput,
       existing,
     ),
+    trim: existing?.trim,
     sourceRelativePath: existing?.sourceRelativePath,
     ...buildStoredStickerFields(stickerInput, existing, now),
     telegram: buildTelegramMetadata(stickerInput, existing, order),
@@ -198,6 +206,7 @@ function buildMirrorTelegramSummary(input: BuildMirrorRecordInput) {
     shortName: upsertInput.shortName,
     title: upsertInput.title,
     baselineTitle: upsertInput.title,
+    baselineCover: upsertInput.baselineCover,
     format: upsertInput.format,
     thumbnailPath: storedThumbnailPath,
     syncState: upsertInput.syncState,

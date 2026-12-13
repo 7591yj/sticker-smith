@@ -22,6 +22,7 @@ export interface TelegramMirrorUpsertInput {
   shortName: string;
   format: TelegramPackSummary["format"];
   thumbnailPath: string | null;
+  baselineCover?: string | null;
   thumbnailStickerId?: string | null;
   hasThumbnail?: boolean;
   thumbnailExtension?: string | null;
