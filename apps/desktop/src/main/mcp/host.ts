@@ -5,6 +5,7 @@ import type { ReviewConnection } from "@sticker-smith/shared";
 import type { ConverterService } from "../services/converter/service";
 import type { LibraryService } from "../services/library/service";
 import type { TelegramService } from "../services/telegram/service";
+import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { ReviewSession } from "./session";
 
 export function createReviewHost(
@@ -20,6 +21,7 @@ export function createReviewHost(
         id: string;
         session: ReviewSession;
         client?: string;
+        sampler?: Server;
         close: () => void;
         attached: boolean;
       }
@@ -70,6 +72,8 @@ export function createReviewHost(
         clearTimeout(deadline);
         current.client =
           server.server.getClientVersion()?.name.slice(0, 80) || "MCP client";
+        if (server.server.getClientCapabilities()?.sampling)
+          current.sampler = server.server;
         onConnectionChange?.(true);
         notify();
       };
@@ -98,6 +102,7 @@ export function createReviewHost(
         connectionId: current.id,
         client: current.client,
         attached: current.attached,
+        sampling: !!current.sampler,
       } satisfies ReviewConnection;
     },
     shared: (packId: string) => current?.session.shared(packId),

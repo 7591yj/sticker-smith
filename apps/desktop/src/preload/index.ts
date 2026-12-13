@@ -28,6 +28,7 @@ import type {
 
 const stickerSmith: StickerSmithApi = {
   review: {
+    sampleImport: (input) => ipcRenderer.invoke("review.sampleImport", input),
     launchConfig: () => ipcRenderer.invoke("review.launchConfig"),
     state: () => ipcRenderer.invoke("review.state"),
     disconnect: (input) => ipcRenderer.invoke("review.disconnect", input),

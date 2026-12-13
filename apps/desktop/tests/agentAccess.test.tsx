@@ -19,6 +19,7 @@ it("separates media consent from sharing and submits only the visible Telegram r
   let connected = false;
   let changed = () => {};
   const api: ReviewApi = {
+    sampleImport: vi.fn(),
     applySelection: vi.fn(),
     launchConfig: async () => ({
       command: "/test/Sticker Smith",

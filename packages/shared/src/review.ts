@@ -73,6 +73,7 @@ export interface ReviewConnection extends ReviewState {
   connectionId: string;
   client: string;
   attached: boolean;
+  sampling?: boolean;
 }
 
 export const connectionSchema = z
@@ -87,7 +88,14 @@ export const applySelectionSchema = connectionSchema.extend({
   revision: z.string().min(1),
 });
 
+export const sampleImportSchema = applySelectionSchema.extend({
+  stickerIds: selectionAccessSchema.shape.stickerIds,
+});
+
 export interface ReviewApi {
+  sampleImport: (
+    input: z.infer<typeof sampleImportSchema> | null,
+  ) => Promise<z.infer<typeof suggestionSchema>[]>;
   launchConfig: () => Promise<{ command: string; args: string[] }>;
   state: () => Promise<ReviewConnection | null>;
   disconnect: (input: z.infer<typeof connectionSchema>) => Promise<void>;
