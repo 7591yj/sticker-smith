@@ -7,7 +7,7 @@ import type {
 } from "@sticker-smith/shared";
 import { currentExamples, type readLearning } from "./preferences";
 
-export function useAgentConnection(revision?: string) {
+export function useAgentConnection(revision: string | boolean | undefined) {
   const [connection, setConnection] = useState<ReviewConnection | null>();
   useEffect(() => {
     const api = window.stickerSmith.review;

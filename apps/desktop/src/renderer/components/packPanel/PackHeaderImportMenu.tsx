@@ -1,4 +1,7 @@
 import { useState, type MouseEvent } from "react";
+import Tune from "@mui/icons-material/Tune";
+import Divider from "@mui/material/Divider";
+import { EmojiSettings } from "../emojiReview/EmojiSettings";
 import AddIcon from "@mui/icons-material/Add";
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import CreateNewFolderIcon from "@mui/icons-material/CreateNewFolder";
@@ -20,6 +23,7 @@ export function PackHeaderImportMenu({
   onImportFiles: () => void;
   onImportDir: () => void;
 }) {
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const open = Boolean(anchorEl);
 
@@ -98,7 +102,18 @@ export function PackHeaderImportMenu({
           </ListItemIcon>
           <ListItemText>{appTokens.copy.actions.addFolder}</ListItemText>
         </MenuItem>
+        <Divider />
+        <MenuItem
+          dense
+          onClick={() => handleAction(() => setSettingsOpen(true))}
+        >
+          <ListItemIcon>
+            <Tune fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>Emoji settings…</ListItemText>
+        </MenuItem>
       </Menu>
+      {settingsOpen && <EmojiSettings onClose={() => setSettingsOpen(false)} />}
     </>
   );
 }

@@ -7,6 +7,7 @@ import { ConversionStatus } from "./components/ConversionStatus";
 import { SidebarControls } from "./components/packPanel/PackPanelHeader";
 import { PackPanel } from "./components/PackPanel";
 import { useLibraryModel } from "./components/library/useLibraryModel";
+import { EmojiSettingsCommand } from "./components/emojiReview/EmojiSettings";
 import { CommandCenter } from "./components/CommandCenter";
 import { LibraryView, NewPack } from "./components/ProjectLibrary";
 import { SyncWarningDialog } from "./components/SyncWarningDialog";
@@ -229,6 +230,7 @@ export function App() {
         }}
       >
         <CommandCenter>
+          <EmojiSettingsCommand />
           <div className="workspace">
             <LibraryView {...library} />
             <div className="work-area">

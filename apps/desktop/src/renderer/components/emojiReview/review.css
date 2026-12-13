@@ -169,3 +169,66 @@
 .emoji-review .MuiDialogActions-root .review-undo {
   margin-right: auto;
 }
+.MuiDialog-paper.emoji-settings {
+  width: 460px;
+}
+.emoji-settings .MuiDialogTitle-root + .MuiDialogContent-root {
+  padding: 18px;
+}
+.emoji-settings h2 + p {
+  margin: 6px 0 14px;
+  font-size: 13px;
+}
+.emoji-settings [role="radiogroup"] {
+  border: 1px solid var(--line);
+  background: var(--well);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.emoji-settings label {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.emoji-settings label + label {
+  border-top: 1px solid var(--line);
+}
+.emoji-settings label:hover {
+  background: var(--hover);
+}
+.emoji-settings label:has(:checked) {
+  background: var(--selected);
+}
+.emoji-settings label:has(:disabled) {
+  cursor: default;
+  background: var(--chrome);
+  color: var(--muted);
+}
+.emoji-settings input {
+  margin: 3px 0 0;
+  align-self: flex-start;
+}
+.emoji-settings small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.emoji-review .review-settings {
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  border-radius: 4px;
+}
+.emoji-review .review-settings:hover {
+  background: var(--hover);
+}
+.emoji-review .review-settings svg {
+  color: inherit;
+}
+.emoji-review.complete .review-settings {
+  margin-left: auto;
+}
