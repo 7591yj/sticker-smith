@@ -81,6 +81,7 @@ const hoisted = vi.hoisted(() => {
 });
 
 vi.mock("electron", () => ({
+  app: { isPackaged: true },
   BrowserWindow: {
     getAllWindows: hoisted.getAllWindowsMock,
     fromWebContents: hoisted.fromWebContentsMock,

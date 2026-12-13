@@ -61,6 +61,12 @@ New Telegram connections require the OS keychain or protected Electron
 Local editing and export work offline. Older plaintext fallback entries can
 still be read. Signing out clears the saved account secrets.
 
+For macOS smoke tests, pass `--use-mock-keychain` to Electron with a disposable
+profile and library. Development builds also enable it automatically when
+`HOME` points to a temporary directory under or equal to `TMPDIR` and
+`--user-data-dir` points inside that temporary home. This avoids macOS keychain
+prompts. Telegram credential storage is disabled during these tests.
+
 ## Library and recovery
 
 - The app opens version 4 packs. It leaves unsupported and unreadable packs
