@@ -66,7 +66,7 @@ export async function suggestAfterImport(
       });
       predictions = result?.assignments ?? [];
     } catch {
-      notice = provider.label + " couldn’t add emoji. Check CLI sign-in.";
+      notice = provider.label + " couldn’t finish tagging. Try Review emoji.";
     } finally {
       unsubscribe?.();
       signal.removeEventListener("abort", cancel);

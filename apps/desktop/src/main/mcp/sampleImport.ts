@@ -1,7 +1,7 @@
 import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import type { EmojiPredictions, ReviewApi } from "@sticker-smith/shared";
 import { parseChoices } from "../services/emojiAgents";
-import { previewStrip, validatedMedia } from "../services/emojiPreviews";
+import { preparePreviewBatch } from "../services/emojiPreviews";
 import type { LibraryService } from "../services/library/service";
 
 // An import sends only numbered preview strips. It never grants the client
@@ -16,13 +16,9 @@ export async function sampleImport(
   }: NonNullable<Parameters<ReviewApi["sampleImport"]>[0]>,
   signal: AbortSignal,
 ) {
-  async function check() {
-    const details = await library.getPack(packId);
-    signal.throwIfAborted();
-    if (details.pack.updatedAt !== revision) throw Error("The draft changed.");
-    return details;
-  }
-  const details = await check();
+  const details = await library.getPack(packId);
+  signal.throwIfAborted();
+  if (details.pack.updatedAt !== revision) throw Error("The draft changed.");
   const byId = new Map(details.stickers.map((s) => [s.id, s]));
   const targets = stickerIds.map((id) => {
     const item = byId.get(id);
@@ -32,15 +28,16 @@ export async function sampleImport(
   });
   const predictions: EmojiPredictions["predictions"] = [];
   for (let i = 0; i < targets.length; i += 6) {
-    const batch = targets.slice(i, i + 6);
+    const batch = await preparePreviewBatch(
+      library,
+      details,
+      targets.slice(i, i + 6),
+      signal,
+      false,
+    );
+    if (!batch.length) continue;
     const keys = batch.map((_, index) => String(index + 1));
-    const images = [];
-    for (const item of batch) {
-      signal.throwIfAborted();
-      const { output, backend } = await validatedMedia(details, item);
-      images.push(await previewStrip(output, backend));
-    }
-    await check();
+    const images = batch.map(({ image }) => image);
     const result = await server.createMessage(
       {
         messages: [

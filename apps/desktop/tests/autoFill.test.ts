@@ -239,6 +239,39 @@ mediaTest(
 );
 
 mediaTest(
+  "keeps untouched CLI predictions when the gallery changes between batches",
+  async () => {
+    const { library, packId, input } = await fixture();
+    const ask = vi
+      .spyOn(agents, "askAgent")
+      .mockImplementation(async (images) => {
+        if (images.length === 6) {
+          await library.renamePack({ packId, name: "Renamed" });
+          await library.setStickerEmojis({
+            packId,
+            stickerId: input.stickerIds[0],
+            emojis: ["🎉"],
+          });
+        }
+        return images.map(() => ["😄"]);
+      });
+    const result = await suggestEmoji(
+      library,
+      input,
+      new AbortController().signal,
+      vi.fn(),
+    );
+    expect(ask.mock.calls.map(([images]) => images.length)).toEqual([6, 1]);
+    expect(result.assignments.map((a) => a.stickerId)).toEqual(
+      input.stickerIds,
+    );
+    expect((await library.getPack(packId)).stickers[1].emojiList).toEqual([
+      "🎉",
+    ]);
+  },
+);
+
+mediaTest(
   "only sends the selected previews, deduplicates choices and commits all batches together",
   async () => {
     const { library, packId, input, privateId, before } = await fixture();
