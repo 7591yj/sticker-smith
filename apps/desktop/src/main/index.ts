@@ -1,11 +1,12 @@
 import { app, BrowserWindow, protocol, type BrowserWindowConstructorOptions } from "electron";
+import { createHash } from "node:crypto";
 import { createReadStream, promises as fs } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
 import { getPoster } from "./services/converter/posters";
-import { registerIpc } from "./ipc";
+import { acceptRelay, createRelay } from "./mcp/relay";
 import { PREVIEW_MIME_TYPES, PREVIEW_PROTOCOL } from "./config/constants";
 import { env } from "./config/env";
 import { windowConfig } from "./config/windowConfig";
@@ -44,6 +45,17 @@ async function handlePreviewRequest(request: Request): Promise<Response> {
 
     if (!stats.isFile()) {
       return new Response("Preview target is not a file", { status: 400 });
+    }
+
+    const expected = new URL(request.url).searchParams.get("sha256");
+    if (expected) {
+      if (stats.size > 256 * 1024) return new Response(null, { status: 413 });
+      const bytes = await fs.readFile(filePath);
+      if (createHash("sha256").update(bytes).digest("hex") !== expected)
+        return new Response(null, { status: 409 });
+      return new Response(bytes, {
+        headers: { "content-type": "video/webm", "cache-control": "no-store" },
+      });
     }
 
     if (
@@ -247,6 +259,8 @@ function getWindowTitleBarOptions(): Pick<
   };
 }
 
+const useMcp = process.argv.includes("--mcp");
+
 function createWindow() {
   const window = new BrowserWindow({
     width: windowConfig.width,
@@ -263,7 +277,9 @@ function createWindow() {
     },
   });
 
-  if (env.VITE_DEV_SERVER_URL) {
+  window.webContents.on("will-navigate", event => event.preventDefault());
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  if (!useMcp && env.VITE_DEV_SERVER_URL) {
     void window.loadURL(env.VITE_DEV_SERVER_URL);
     window.webContents.openDevTools({ mode: "detach" });
   } else {
@@ -271,20 +287,55 @@ function createWindow() {
   }
 }
 
-app.whenReady().then(() => {
-  registerPreviewProtocol();
-  registerIpc();
-  createWindow();
+// A stdio host can capture both streams. Keep library, account and TDLib
+// diagnostics out of client logs as well as the JSON-RPC responses.
+if (useMcp) {
+  console.log = console.info = console.warn = console.error = () => {};
+}
+
+const relay = useMcp
+  ? createRelay(process.stdin, process.stdout, (error) => {
+      if (error) process.stderr.write(error + "\n");
+      app.exit(error ? 1 : 0);
+    })
+  : undefined;
+
+if (app.requestSingleInstanceLock(relay?.data)) {
+  relay?.dispose();
+  const desktop = app.whenReady().then(async () => {
+    const { registerIpc } = await import("./ipc");
+    registerPreviewProtocol();
+    const host = registerIpc();
+    if (useMcp) host.stdio(() => app.quit());
+    app.once("before-quit", host.close);
+    createWindow();
+    return host;
+  });
+
+  app.on("second-instance", (_event, _argv, _cwd, data) => {
+    void desktop.then(host => {
+      acceptRelay(data, socket => {
+        if (!host.attach(socket)) return false;
+        if (BrowserWindow.getAllWindows().length === 0) createWindow();
+        return true;
+      });
+    });
+  });
 
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    }
+    void desktop.then(() => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
   });
-});
 
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
-    app.quit();
-  }
-});
+  app.on("window-all-closed", () => {
+    if (useMcp || process.platform !== "darwin") app.quit();
+    else void desktop.then(host => host.close());
+  });
+} else if (relay) {
+  // This process only forwards stdio. It never opens the library or a window.
+  app.dock?.hide();
+  app.once("before-quit", relay.dispose);
+} else {
+  app.quit();
+}
