@@ -2,6 +2,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, onTestFinished, vi } from "vitest";
 import type { ReviewApi, ReviewConnection } from "@sticker-smith/shared";
+import { CommandCenter } from "../src/renderer/components/CommandCenter";
 import { AgentAccess } from "../src/renderer/components/AgentAccess";
 import { createPack } from "./helpers";
 
@@ -73,9 +74,25 @@ it("separates media consent from sharing and submits only the visible Telegram r
     expect(button).toBeDefined();
     await act(async () => button?.click());
   };
-  await act(async () => root.render(<AgentAccess api={api} packs={[pack]} />));
+  await act(async () =>
+    root.render(
+      <CommandCenter>
+        <AgentAccess api={api} packs={[pack]} />
+      </CommandCenter>,
+    ),
+  );
   expect(document.body.textContent).not.toContain("Agent access");
-  await click("Connect agent");
+  expect(container.querySelector("button")).toBeNull();
+  await act(async () => {
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "k", metaKey: true }),
+    );
+  });
+  const setup = Array.from(
+    document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ).find((row) => row.textContent === "Connect agent");
+  expect(setup).toBeDefined();
+  await act(async () => setup?.click());
   expect(JSON.parse(document.querySelector("pre")!.textContent!)).toEqual({
     mcpServers: {
       "sticker-smith": { command: "/test/Sticker Smith", args: ["--mcp"] },
@@ -166,4 +183,5 @@ it("separates media consent from sharing and submits only the visible Telegram r
     connectionId: state.connectionId,
   });
   expect(document.body.textContent).not.toContain("Agent access");
+  expect(container.querySelector("button")).toBeNull();
 });

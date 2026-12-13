@@ -21,6 +21,9 @@ import type {
   ReviewState,
   StickerPack,
 } from "@sticker-smith/shared";
+import LinkOutlined from "@mui/icons-material/LinkOutlined";
+import { agentCommand, agentLabel } from "../../shortcuts";
+import { useCommands } from "./CommandCenter";
 import { emojiRequest } from "./emojiReview/agentRequest";
 import { toFileUrl } from "../utils/fileUrl";
 
@@ -148,66 +151,59 @@ function ConnectAgent({ api }: { api: ReviewApi }) {
     setConfig("");
     setError("");
   }
+  useCommands("Workspace", [
+    { label: agentLabel(false), menuId: agentCommand, run: show },
+  ]);
   return (
-    <>
-      <Button onClick={show} sx={{ textTransform: "none", my: 0.5 }}>
-        Connect agent
-      </Button>
-      <Dialog
-        open={!!config || !!error}
-        onClose={close}
-        fullWidth
-        maxWidth="sm"
-      >
-        <DialogTitle>Connect an agent with MCP</DialogTitle>
-        <DialogContent dividers>
-          <Stack spacing={1.5}>
-            {error && <Alert severity="error">{error}</Alert>}
-            <Typography variant="body2">
-              Add this local stdio server in your agent’s MCP settings. If you
-              already have servers, add the Sticker Smith entry alongside them.
-            </Typography>
-            <Box
-              component="pre"
-              sx={{
-                m: 0,
-                p: 1.5,
-                bgcolor: "action.hover",
-                borderRadius: 1,
-                whiteSpace: "pre-wrap",
-                overflowWrap: "anywhere",
-                userSelect: "text",
-              }}
-            >
-              {config}
-            </Box>
-            <Typography variant="body2">
-              Start the server in your agent. When it connects, open Agent
-              access and choose a pack. For emoji suggestions, use an agent that
-              can view images. Nothing is shared until you grant access.
-            </Typography>
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={close}>Close</Button>
-          <Button
-            variant="contained"
-            disabled={!config}
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(config);
-                setCopied(true);
-                setError("");
-              } catch {
-                setError("Select and copy the settings above.");
-              }
+    <Dialog open={!!config || !!error} onClose={close} fullWidth maxWidth="sm">
+      <DialogTitle>Connect an agent with MCP</DialogTitle>
+      <DialogContent dividers>
+        <Stack spacing={1.5}>
+          {error && <Alert severity="error">{error}</Alert>}
+          <Typography variant="body2">
+            Add this local stdio server in your agent’s MCP settings. If you
+            already have servers, add the Sticker Smith entry alongside them.
+          </Typography>
+          <Box
+            component="pre"
+            sx={{
+              m: 0,
+              p: 1.5,
+              bgcolor: "action.hover",
+              borderRadius: 1,
+              whiteSpace: "pre-wrap",
+              overflowWrap: "anywhere",
+              userSelect: "text",
             }}
           >
-            {copied ? "Copied" : "Copy MCP settings"}
-          </Button>
-        </DialogActions>
-      </Dialog>
-    </>
+            {config}
+          </Box>
+          <Typography variant="body2">
+            Start the server in your agent. When it connects, open Agent access
+            and choose a pack. For emoji suggestions, use an agent that can view
+            images. Nothing is shared until you grant access.
+          </Typography>
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={close}>Close</Button>
+        <Button
+          variant="contained"
+          disabled={!config}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(config);
+              setCopied(true);
+              setError("");
+            } catch {
+              setError("Select and copy the settings above.");
+            }
+          }}
+        >
+          {copied ? "Copied" : "Copy MCP settings"}
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }
 
@@ -257,6 +253,9 @@ function ConnectedAgent({
   const [copied, setCopied] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useCommands("Workspace", [
+    { label: agentLabel(true), menuId: agentCommand, run: () => setOpen(true) },
+  ]);
   const pending = state.plans.filter((p) => p.status === "pending");
   const active = pending.find((p) => p.planId === selected?.planId);
   useEffect(() => {
@@ -293,14 +292,16 @@ function ConnectedAgent({
   };
   return (
     <>
-      <Button
+      <button
+        className="agent-access"
+        data-pending={!!pending.length}
         onClick={() => setOpen(true)}
-        sx={{ textTransform: "none", my: 0.5 }}
       >
+        <LinkOutlined />
         {pending.length
           ? `Review releases (${pending.length})`
           : `Agent access · ${state.grants.length} shared`}
-      </Button>
+      </button>
       <Dialog open={open} fullWidth maxWidth="sm" onClose={close}>
         <DialogTitle>
           {active ? "Review Telegram changes" : "Agent access"}

@@ -246,8 +246,8 @@ export default function EmojiReviewDialog({
               />
             ) : (
               <Typography variant="body2">
-                Use Connect agent in the sidebar to connect a client that can
-                view images. No previews are shared.
+                Choose Connect agent in the app menu to set up a client that
+                can view images. No previews are shared.
               </Typography>
             )
           ) : (

@@ -424,7 +424,7 @@ function registerStickerIpc() {
   safeHandle("stickers.exportFolder", exportStickerFolder);
 }
 
-function registerReview() {
+function registerReview(onAgentConnection?: (connected: boolean) => void) {
   const host = createReviewHost(
     libraryService,
     telegramService,
@@ -439,6 +439,7 @@ function registerReview() {
       return selected.filePaths;
     },
     createBroadcastEmitter("review.changed"),
+    onAgentConnection,
   );
   safeHandle("review.launchConfig", () => ({
     command: app.isPackaged && process.platform === "linux" && process.env.APPIMAGE
@@ -482,10 +483,10 @@ function registerReview() {
   return host;
 }
 
-export function registerIpc() {
+export function registerIpc(onAgentConnection?: (connected: boolean) => void) {
   converterService.setEventSink(emitConversionEvent);
   telegramService.subscribe(emitTelegramEvent);
-  const host = registerReview();
+  const host = registerReview(onAgentConnection);
   safeHandle("settings.getConfig", async () => settingsService.getConfig());
   registerTelegramIpc(host);
   registerPackIpc();
