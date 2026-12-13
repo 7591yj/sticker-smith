@@ -6,6 +6,10 @@ import {
   useState,
   type MouseEvent,
 } from "react";
+import {
+  importBatch,
+  type ImportBatch,
+} from "../emojiReview/importSuggestions";
 import type { StickerPack } from "@sticker-smith/shared";
 import { appTokens } from "../../../theme/appTokens";
 
@@ -168,7 +172,15 @@ export function useLibraryModel({
     setSelectedPackId(pack.id);
     setCreateDialogOpen(false);
   };
+  const [batch, setBatch] = useState<ImportBatch>();
   const currentSelection = useRef(selectedPackId);
+  const reviewAdded = useCallback((...args: Parameters<typeof importBatch>) => {
+    if (currentSelection.current === args[0].pack.id)
+      setBatch(importBatch(...args));
+  }, []);
+  useEffect(() => {
+    if (batch && batch.details.pack.id !== selectedPackId) setBatch(undefined);
+  }, [batch, selectedPackId]);
   currentSelection.current = selectedPackId;
   const importProject = async (folder: boolean) => {
     const before = selectedPackId;
@@ -180,6 +192,7 @@ export function useLibraryModel({
       if (currentSelection.current === before) {
         setQuery("");
         setSelectedPackId(result.pack.id);
+        setBatch(importBatch(result));
       }
     }
   };
@@ -192,6 +205,9 @@ export function useLibraryModel({
   };
 
   return {
+    batch,
+    reviewAdded,
+    closeBatch: () => setBatch(undefined),
     query,
     setQuery,
     ...groups,

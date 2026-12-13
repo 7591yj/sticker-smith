@@ -3,6 +3,7 @@ import type { PackPanelProps } from "./types";
 
 type UsePackPanelActionsInput = Pick<
   PackPanelProps,
+  | "onImported"
   | "details"
   | "setDetails"
   | "refreshDetails"
@@ -35,6 +36,7 @@ function useStickerImportActions(
   refreshDetails: PackPanelProps["refreshDetails"],
   setDetails: PackPanelProps["setDetails"],
   refreshPacks: PackPanelProps["refreshPacks"],
+  onImported: PackPanelProps["onImported"],
 ) {
   const convertImportedStickers = useCallback(
     async (importResult: ImportResult, currentPackId: string) => {
@@ -48,9 +50,10 @@ function useStickerImportActions(
         stickerIds,
       });
       setDetails(next);
+      onImported?.(next, stickerIds);
       await refreshPacks();
     },
-    [refreshDetails, setDetails, refreshPacks],
+    [refreshDetails, setDetails, refreshPacks, onImported],
   );
 
   const handleImportFiles = useCallback(async () => {
@@ -128,6 +131,7 @@ function usePackManagementActions({
 }
 
 export function usePackPanelActions({
+  onImported,
   details,
   packId,
   setDetails,
@@ -142,6 +146,7 @@ export function usePackPanelActions({
     refreshDetails,
     setDetails,
     refreshPacks,
+    onImported,
   );
   const folderActions = useStickerFolderActions(runPackAction);
   const managementActions = usePackManagementActions({

@@ -7,6 +7,7 @@ import { ConversionStatus } from "./components/ConversionStatus";
 import { SidebarControls } from "./components/packPanel/PackPanelHeader";
 import { PackPanel } from "./components/PackPanel";
 import { useLibraryModel } from "./components/library/useLibraryModel";
+import { ImportedEmojiReview } from "./components/emojiReview/ImportedEmojiReview";
 import { EmojiSettingsCommand } from "./components/emojiReview/EmojiSettings";
 import { CommandCenter } from "./components/CommandCenter";
 import { LibraryView, NewPack } from "./components/ProjectLibrary";
@@ -69,6 +70,7 @@ function MainPanel({
     >
       <PackPanel
         key={details?.pack.id ?? "welcome"}
+        onImported={library.model.reviewAdded}
         compactInspector={library.model.compactInspector}
         packAlerts={appState.packs
           .filter(
@@ -257,6 +259,21 @@ export function App() {
           converting={appState.converting}
         />
       </Box>
+      {library.model.batch &&
+        !appState.failureDialog &&
+        appState.selectedPackId === library.model.batch.details.pack.id && (
+          <ImportedEmojiReview
+            key={library.model.batch.details.pack.updatedAt}
+            batch={library.model.batch}
+            onClose={library.model.closeBatch}
+            refreshDetails={async (id) => {
+              await Promise.all([
+                appState.refreshDetails(id),
+                appState.refreshPacks(),
+              ]);
+            }}
+          />
+        )}
       <LibraryMenus {...library} />
       <LibraryDialogs {...library} />
       <AppDialogs

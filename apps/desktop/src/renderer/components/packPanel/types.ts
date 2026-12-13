@@ -14,6 +14,7 @@ export interface PackPanelProps {
     disabled: boolean;
     open: () => void;
   }[];
+  onImported?: (details: StickerPackDetails, stickerIds: string[]) => void;
   onShowSidebar?: () => void;
   reviewRequested?: boolean;
   onDismissReview?: () => void;
