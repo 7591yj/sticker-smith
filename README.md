@@ -115,7 +115,7 @@ pauses learning in review. The app remembers your choice of Local or Manual.
 
 Select a suggestion to accept it and advance, choose emoji manually, or skip.
 **Fill empty only** stages local matches and skips stickers with agent
-proposals in Agent-assisted mode. Use the dropdown to revisit a choice. **Undo** reverses one step,
+proposals in Agent-assisted mode. Select a thumbnail in the list to revisit a choice. **Undo** reverses one step,
 including a whole fill. **Save** writes all choices together and checks again
 that the stickers are empty. Discarding a review leaves tags untouched.
 

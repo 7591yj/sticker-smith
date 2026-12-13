@@ -1,0 +1,171 @@
+.MuiDialog-paper.emoji-review {
+  width: 660px;
+}
+.MuiDialog-paper.emoji-review.complete {
+  width: 440px;
+}
+.emoji-review .MuiDialogContent-root {
+  padding: 0;
+  scrollbar-gutter: auto;
+}
+.review-count {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.review-complete,
+.review-bar,
+.review-choices {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.review-complete {
+  padding: 20px 16px;
+}
+.review-complete svg {
+  color: #7ad2a2;
+}
+.review-bar {
+  justify-content: space-between;
+  padding: 10px 14px;
+}
+.review-modes {
+  display: flex;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--well);
+  border: 1px solid var(--edge);
+}
+.review-modes button {
+  padding: 4px 14px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.review-modes button[aria-pressed="true"] {
+  background: #41444a;
+  color: var(--ink);
+  box-shadow:
+    inset 0 1px #ffffff18,
+    0 1px 2px #0004;
+}
+.review-desk {
+  display: grid;
+  grid-template-columns: minmax(210px, 42%) minmax(0, 1fr);
+  border-block: 1px solid var(--edge);
+}
+.review-list {
+  overflow-y: auto;
+  background: var(--well);
+  border-right: 1px solid var(--edge);
+  /* The preview sets the row height even for very large imports. */
+  height: 0;
+  min-height: 100%;
+}
+.review-list button {
+  display: grid;
+  width: 100%;
+  padding: 6px 12px;
+  grid-template-columns: 20px 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  border-bottom: 1px solid #ffffff0c;
+  font-size: 12px;
+}
+.review-list small {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.review-list span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-list b {
+  font-size: 19px;
+  font-weight: 400;
+}
+.review-list button:hover,
+.review-picks button:hover,
+.review-modes button:hover {
+  background: var(--hover);
+}
+.review-list button[aria-selected="true"],
+.review-picks button[aria-pressed="true"] {
+  background: var(--selected);
+}
+.review-list button[aria-selected="true"] {
+  box-shadow: inset 3px 0 var(--blue);
+}
+.review-thumb {
+  height: 36px;
+  overflow: hidden;
+}
+.review-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+}
+.review-preview {
+  height: clamp(128px, 27vh, 212px);
+  padding: 10px;
+  background: var(--well);
+  border-radius: 4px;
+}
+.review-picks {
+  display: flex;
+  gap: 6px;
+  min-height: 62px;
+}
+.review-picks button {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  gap: 2px;
+  border-radius: 5px;
+  border: 1px solid #474a50;
+  background: var(--panel);
+  color: var(--muted);
+  padding: 6px;
+  font-size: 11px;
+}
+.review-picks span {
+  font-size: 26px;
+  line-height: 1.2;
+}
+.review-picks button[aria-pressed="true"] {
+  border-color: var(--blue);
+  color: var(--ink);
+}
+.review-picks p {
+  margin: auto;
+  font-size: 13px;
+}
+.review-choices button:first-child {
+  flex: 1;
+}
+.review-note,
+.review-sharing,
+.emoji-review details {
+  padding: 9px 16px;
+  font-size: 12px;
+}
+.review-sharing {
+  border-top: 1px solid var(--line);
+}
+.emoji-review details {
+  border-top: 1px solid var(--line);
+}
+.emoji-review details summary {
+  color: var(--muted);
+  font-size: 12px;
+}
+.emoji-review .MuiDialogActions-root .review-undo {
+  margin-right: auto;
+}

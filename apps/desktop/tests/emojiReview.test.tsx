@@ -106,7 +106,9 @@ function review({
     .mockResolvedValue(null),
   agent,
   selectedIds,
+  tagged = false,
 }: {
+  tagged?: boolean;
   selectedIds?: string[];
   personalize?: StickerSmithApi["stickers"]["personalize"];
   agent?: Pick<ReviewApi, "state" | "subscribe" | "setAccess">;
@@ -119,6 +121,7 @@ function review({
     sticker("love"),
     sticker("manual", ["👍"]),
   ];
+  if (tagged) for (const item of stickers) item.emojiList = ["👍"];
   const fillEmptyEmojis = vi.fn(({ assignments }: FillEmptyEmojisInput) =>
     Promise.resolve({
       stickers: stickers.map((item) => ({
@@ -164,6 +167,20 @@ function review({
   };
 }
 
+it("shows a compact completion view without empty review actions", async () => {
+  const { click, unmount, onClose } = review({ tagged: true });
+  try {
+    expect(document.body.textContent).toContain("All 5 stickers have emoji");
+    expect(document.body.textContent).not.toMatch(
+      /Agent-assisted|Undo|Save \(0\)|0 left/,
+    );
+    await click("Done");
+    expect(onClose).toHaveBeenCalledOnce();
+  } finally {
+    unmount();
+  }
+});
+
 it("accepts and advances, excludes skips and existing tags, undoes a whole fill and learns only saved individual choices", async () => {
   const { click, fillEmptyEmojis, onClose, unmount } = review();
   try {
@@ -173,11 +190,19 @@ it("accepts and advances, excludes skips and existing tags, undoes a whole fill 
         .click(),
     );
     await click("😄");
-    expect(document.querySelector("select")?.value).toBe("angry");
+    expect(
+      document.querySelector<HTMLButtonElement>(
+        '[role="option"][aria-selected="true"]',
+      )?.value,
+    ).toBe("angry");
     await click("Skip");
     await click("Fill empty only (2)");
     await click("Undo");
-    expect(document.querySelector("select")?.value).toBe("wave");
+    expect(
+      document.querySelector<HTMLButtonElement>(
+        '[role="option"][aria-selected="true"]',
+      )?.value,
+    ).toBe("wave");
     expect(document.querySelector('[role="status"]')?.textContent).toContain(
       "1 to save",
     );
@@ -222,7 +247,11 @@ it("clears history without touching aliases and keeps a failed save undoable", a
     expect(onClose).not.toHaveBeenCalled();
     expect(readHistory().examples).toEqual([]);
     await click("Undo");
-    expect(document.querySelector("select")?.value).toBe("happy");
+    expect(
+      document.querySelector<HTMLButtonElement>(
+        '[role="option"][aria-selected="true"]',
+      )?.value,
+    ).toBe("happy");
     await click("Close");
     expect(fillEmptyEmojis).toHaveBeenCalledOnce();
   } finally {
@@ -250,11 +279,11 @@ it("lets the creator revisit a bulk choice and exclude it from the batch", async
   const { click, fillEmptyEmojis, unmount } = review();
   try {
     await click("Fill empty only (4)");
-    const select = document.querySelector("select")!;
-    act(() => {
-      select.value = "wave";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    act(() =>
+      document
+        .querySelector<HTMLButtonElement>('[role="option"][value="wave"]')!
+        .click(),
+    );
     await click("Skip");
     await click("Save (3)");
     expect(
@@ -594,7 +623,11 @@ it("requires explicit preview consent and keeps agent choices out of bulk fill",
     await act(async () => changed());
     expect(document.body.textContent).toContain("🍓Agent");
     await click("Fill empty only (3)");
-    expect(document.querySelector("select")?.value).toBe("happy");
+    expect(
+      document.querySelector<HTMLButtonElement>(
+        '[role="option"][aria-selected="true"]',
+      )?.value,
+    ).toBe("happy");
     await click("Undo");
     await click("🍓");
     await click("Local");
@@ -711,7 +744,7 @@ it.each([1, 2, 3])(
       expect(container.textContent).toContain("Auto-fill emoji (1)");
       await act(async () =>
         container
-          .querySelector<HTMLButtonElement>('button.select-all')!
+          .querySelector<HTMLButtonElement>("button.select-all")!
           .click(),
       );
       const ask = [...container.querySelectorAll("button")].find(
