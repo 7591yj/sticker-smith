@@ -123,17 +123,19 @@ export class TelegramSecretsService {
   }
 
   async clearAccount(accountKey: string) {
-    await Promise.all(
-      SECRET_KEYS.map((key) => this.deleteSecret(accountKey, key)),
-    );
+    // Each fallback deletion rewrites the same file.
+    for (const key of SECRET_KEYS) await this.deleteSecret(accountKey, key);
   }
 
   async getAvailability() {
     const safeStorage = await this.getSafeStorage();
     return {
       keychain: await this.isKeychainAvailable(),
-      fallbackEncryption: safeStorage?.isEncryptionAvailable() ?? false,
-      plaintextFallback: true,
+      fallbackEncryption: Boolean(
+        safeStorage?.isEncryptionAvailable() &&
+        safeStorage.getSelectedStorageBackend?.() !== "basic_text",
+      ),
+      plaintextFallback: false,
     };
   }
 }

@@ -56,10 +56,10 @@ The desktop app persists data under:
 - macOS: `~/Library/Application Support/StickerSmith`
 - Windows: `%APPDATA%/StickerSmith`
 
-Telegram secrets prefer the OS keychain. If the keychain and Electron
-`safeStorage` are both unavailable, Sticker Smith falls back to plaintext
-storage in `telegram/secrets.json` under the library root. This is a common
-Linux/Nix development-shell case when no desktop secret service is available.
+New Telegram connections require the OS keychain or protected Electron
+`safeStorage`. On Linux, unlock a desktop keyring before connecting.
+Local editing and export work offline. Older plaintext fallback entries can
+still be read. Signing out clears the saved account secrets.
 
 ## Library and recovery
 
