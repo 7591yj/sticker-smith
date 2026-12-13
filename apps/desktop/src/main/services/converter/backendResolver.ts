@@ -104,11 +104,11 @@ async function bundledCommandIsAvailable(
 }
 
 function getBundledBackendExcludedRoots(backendDirectory: string): string[] {
-  const excludedRoots = new Set<string>([
-    path.resolve(backendDirectory),
-    path.resolve(process.resourcesPath),
-    path.resolve(path.dirname(process.resourcesPath)),
-  ]);
+  const excludedRoots = new Set<string>([path.resolve(backendDirectory)]);
+  if (process.resourcesPath) {
+    excludedRoots.add(path.resolve(process.resourcesPath));
+    excludedRoots.add(path.resolve(path.dirname(process.resourcesPath)));
+  }
 
   if (env.APPDIR) excludedRoots.add(path.resolve(env.APPDIR));
   return [...excludedRoots];
