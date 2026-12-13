@@ -1,7 +1,8 @@
-import type {
-  AutoFillInput,
-  AutoFillResult,
-  StickerPackDetails,
+import {
+  directAgents,
+  type AutoFillInput,
+  type AutoFillResult,
+  type StickerPackDetails,
 } from "@sticker-smith/shared";
 import {
   createRanker,
@@ -12,7 +13,7 @@ import {
 import type { LibraryService } from "./library/service";
 import { previewStrip, validatedMedia } from "./emojiPreviews";
 import { predictLocal } from "./personalize";
-import { askAstra } from "./astra";
+import { askAgent } from "./emojiAgents";
 
 function checkRevision(
   input: AutoFillInput,
@@ -57,8 +58,8 @@ export async function autoFill(
     assignments: [],
     source: "Local text",
   };
-  if (input.source === "astra") {
-    result.source = "Astra";
+  if (input.source !== "local") {
+    result.source = directAgents[input.source].label;
     for (let i = 0; i < targets.length; i += 6) {
       const batch = targets.slice(i, i + 6);
       const previews = [];
@@ -78,7 +79,12 @@ export async function autoFill(
         (await library.getPack(packId)).pack.updatedAt,
         signal,
       );
-      const choices = await askAstra(previews, signal);
+      const choices = await askAgent(
+        previews,
+        signal,
+        input.source,
+        input.model,
+      );
       batch.forEach((item, index) => {
         const emojis = rankedEmoji(choices[index], limit);
         if (emojis.length)

@@ -1,4 +1,11 @@
-import type { AutoFillInput, EmojiPredictions, PersonalizeInput, FillEmptyEmojisInput } from "./schema";
+import type {
+  directAgents,
+  DirectAgent,
+  AutoFillInput,
+  EmojiPredictions,
+  PersonalizeInput,
+  FillEmptyEmojisInput,
+} from "./schema";
 import type {
   ConversionJobEvent,
   ConvertInput,
@@ -26,7 +33,11 @@ import type {
 } from "./types";
 
 export type AutoFillResult = FillEmptyEmojisInput & {
-  source: "Astra" | "Local vision" | "Personalized vision" | "Local text";
+  source:
+    | (typeof directAgents)[DirectAgent]["label"]
+    | "Local vision"
+    | "Personalized vision"
+    | "Local text";
 };
 
 export interface StickerSmithApi {

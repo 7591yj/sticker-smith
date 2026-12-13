@@ -108,11 +108,16 @@ different matches in ranked order.
   same filename, alias, learning and optional vision suggestions as review.
   Without model weights, the app uses local text suggestions. It never
   switches to a remote model automatically.
-- **Astra** works directly with a signed-in Codex CLI that has access to
-  GPT-6.3 Astra. Choose **Send to Astra & fill** to send only numbered
-  previews of this selection to OpenAI and use your Codex allowance. No MCP
-  connection or clipboard step is needed. Cancel stops remaining work but
-  cannot recall images already sent.
+- **Codex** and **Claude Code** run directly from Sticker Smith with your
+  signed-in CLI. Codex starts with GPT-6.3 Astra at medium reasoning. Claude
+  Code starts with its default model. Expand **Model** to enter another
+  vision model ID or clear the field to use the CLI default. Switching
+  agents resets the model field.
+- Choose **Send to Codex & fill** or **Send to Claude Code & fill** to share
+  the selected previews with OpenAI or Anthropic respectively. This uses
+  your account allowance. Neither option needs MCP or a clipboard step.
+  Cancel stops remaining work but cannot recall images already sent.
+  A failed request never switches providers.
 - **MCP** uses an already connected agent and its copied prompt, described
   below. You can also skip auto-fill and edit emoji directly on any card.
 
@@ -123,20 +128,25 @@ this batch and stays on this device. **Undo fill** removes unchanged automatic
 tags and preserves corrections. **Done** restores the previous view and ends
 batch undo. Automatic choices never train local learning. Skips stay empty.
 
-### Direct Astra setup
+### Direct agent setup
 
-Install the Codex CLI and run `codex login` once. The app looks for `codex`
-on the executable path. To use another installation, set
-`STICKER_SMITH_CODEX` to the absolute executable path when launching the app.
-Use a native executable on Windows. Tested with Codex CLI 0.177.3 on macOS.
+Install the CLI for your chosen agent and sign in with `codex login` or
+`claude auth login`. Sticker Smith looks for `codex` and `claude` on the
+executable path. To use another installation, set `STICKER_SMITH_CODEX`
+or `STICKER_SMITH_CLAUDE` to the absolute executable path when launching
+the app. Use a native executable on Windows. Tested on macOS with Codex
+CLI 0.177.3 and Claude Code 2.1.346.
 
-Sticker Smith calls `codex exec` with medium reasoning, an ephemeral session,
-a read-only sandbox and a structured output schema. It skips user configuration
-and disables shell tools, hooks, apps and web search. Each call includes at
-most six PNG previews with up to three frames each. Sticker Smith uses a
-temporary directory for these files and removes it after each call. The prompt
-does not include pack names, original paths, saved tags or learning examples.
-A failed batch or changed draft prevents the fill from being saved.
+Each request uses up to six PNG previews with up to three frames each.
+The prompt omits pack names, original paths, saved tags and learning
+examples. Codex receives numbered files in a temporary directory and runs
+an ephemeral, read-only session with user configuration, shell tools, hooks,
+apps and web search disabled. Claude Code receives images over standard
+input in safe and restricted modes with session persistence, built-in tools
+and external MCP servers disabled. Organization-managed policies may still
+apply. Sticker Smith removes the temporary directory after each call.
+A failed batch, invalid structured response or changed draft prevents the
+entire fill from being saved.
 
 ## Ask a connected agent to suggest emoji
 

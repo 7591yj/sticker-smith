@@ -7,14 +7,18 @@ import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import LinearProgress from "@mui/material/LinearProgress";
 import Stack from "@mui/material/Stack";
+import TextField from "@mui/material/TextField";
 import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
-import type {
-  AutoFillInput,
-  AutoFillResult,
-  FillEmptyEmojisInput,
-  StickerItem,
+import {
+  directAgents,
+  agentModelSchema,
+  directAgentSchema,
+  type AutoFillInput,
+  type AutoFillResult,
+  type FillEmptyEmojisInput,
+  type StickerItem,
 } from "@sticker-smith/shared";
 import { AgentFillDialog } from "./AgentFillDialog";
 import { FillLimit, FillPreviews } from "./FillOptions";
@@ -25,6 +29,13 @@ import {
   readLearning,
 } from "./preferences";
 import { useAgentConnection } from "./usePersonalization";
+
+const modes = ["local", ...directAgentSchema.options, "mcp"] as const;
+const options = {
+  local: { label: "Local", initialModel: "" },
+  ...directAgents,
+  mcp: { label: "MCP", initialModel: "" },
+};
 
 export default function AutoFillDialog({
   packId,
@@ -42,7 +53,8 @@ export default function AutoFillDialog({
   onFilled: (result: FillEmptyEmojisInput | AutoFillResult) => void;
 }) {
   const connection = useAgentConnection(revision);
-  const [mode, setMode] = useState<"Local" | "Astra" | "MCP">("Local");
+  const [mode, setMode] = useState<(typeof modes)[number]>("local");
+  const [model, setModel] = useState("");
   const [limit, setLimit] = useState<AutoFillInput["limit"]>(1);
   const [running, setRunning] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -51,9 +63,13 @@ export default function AutoFillDialog({
   const active = useRef<string | undefined>(undefined);
   const api = window.stickerSmith.stickers;
   const count = targets.length;
-  const remote = mode === "Astra";
+  const remote = mode !== "local" && mode !== "mcp";
+  const { label } = options[mode];
+  const modelId = model.trim();
+  const invalidModel =
+    !!modelId && !agentModelSchema.safeParse(modelId).success;
   useEffect(() => {
-    if (mode === "MCP" && !connection) setMode("Local");
+    if (mode === "mcp" && !connection) setMode("local");
   }, [mode, connection]);
 
   useEffect(
@@ -73,7 +89,7 @@ export default function AutoFillDialog({
   }
 
   async function start() {
-    if (active.current || mode === "MCP") return;
+    if (active.current || mode === "mcp" || invalidModel) return;
     const jobId = crypto.randomUUID();
     active.current = jobId;
     setRunning(true);
@@ -92,7 +108,12 @@ export default function AutoFillDialog({
     try {
       const result = await api.autoFill(
         remote
-          ? { ...selection, source: "astra", sharePreviews: true }
+          ? {
+              ...selection,
+              source: mode,
+              model: modelId || undefined,
+              sharePreviews: true,
+            }
           : {
               ...selection,
               source: "local",
@@ -124,7 +145,7 @@ export default function AutoFillDialog({
     }
   }
 
-  if (mode === "MCP" && connection) {
+  if (mode === "mcp" && connection) {
     return (
       <AgentFillDialog
         key={connection.connectionId}
@@ -150,22 +171,24 @@ export default function AutoFillDialog({
             disabled={running}
             aria-label="Emoji source"
           >
-            {(["Local", "Astra", "MCP"] as const).map((option) => (
+            {modes.map((option) => (
               <ToggleButton
                 key={option}
                 value={option}
-                disabled={running || (option === "MCP" && !connection)}
+                disabled={running || (option === "mcp" && !connection)}
                 title={
-                  option === "MCP" && !connection
+                  option === "mcp" && !connection
                     ? "Connect an agent in the sidebar to use MCP"
                     : undefined
                 }
                 onClick={() => {
+                  if (option === mode) return;
                   setMode(option);
+                  setModel(options[option].initialModel);
                   setError("");
                 }}
               >
-                {option}
+                {options[option].label}
               </ToggleButton>
             ))}
           </ToggleButtonGroup>
@@ -183,7 +206,7 @@ export default function AutoFillDialog({
                 {cancelling
                   ? "Stopping…"
                   : remote
-                    ? `Astra · ${completed} of ${count} processed`
+                    ? `${label} · ${completed} of ${count} processed`
                     : "Finding emoji on this device…"}
               </Typography>
             </>
@@ -191,9 +214,37 @@ export default function AutoFillDialog({
             <>
               <Typography variant="body2">
                 {remote
-                  ? "Send up to three preview frames per sticker to GPT-6.3 Astra through your signed-in Codex CLI. This uses your Codex allowance."
+                  ? `Send up to three preview frames per sticker to ${directAgents[mode].recipient} through ${label}. This uses your signed-in account’s allowance.`
                   : "Use on-device vision when installed, plus filenames and saved preferences. Local mode sends no images."}
               </Typography>
+              {remote && (
+                <details>
+                  <Typography
+                    component="summary"
+                    variant="body2"
+                    sx={{ cursor: "pointer", overflowWrap: "anywhere" }}
+                  >
+                    Model · {modelId || `${label} default`}
+                  </Typography>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    sx={{ mt: 1 }}
+                    label={`${label} model`}
+                    value={model}
+                    error={invalidModel}
+                    onChange={(event) => {
+                      setModel(event.target.value);
+                      setError("");
+                    }}
+                    helperText={
+                      invalidModel
+                        ? "Enter a model ID without spaces or flags."
+                        : "Use a vision model or leave blank for the CLI default."
+                    }
+                  />
+                </details>
+              )}
               <FillLimit {...{ limit, setLimit }} disabled={running} />
               <Typography variant="caption" color="text.secondary">
                 {limit === 1
@@ -214,10 +265,10 @@ export default function AutoFillDialog({
         {!running && (
           <Button
             variant="contained"
-            disabled={!count || mode === "MCP"}
+            disabled={!count || mode === "mcp" || invalidModel}
             onClick={start}
           >
-            {remote ? "Send to Astra & fill" : "Auto-fill locally"}
+            {remote ? `Send to ${label} & fill` : "Auto-fill locally"}
           </Button>
         )}
       </DialogActions>

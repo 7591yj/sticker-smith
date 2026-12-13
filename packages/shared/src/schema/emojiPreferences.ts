@@ -77,6 +77,20 @@ const selection = z
   })
   .strict();
 
+export const directAgentSchema = z.enum(["codex", "claude"]);
+export type DirectAgent = z.infer<typeof directAgentSchema>;
+export const directAgents = {
+  codex: { label: "Codex", recipient: "OpenAI", initialModel: "gpt-6.3-astra" },
+  claude: { label: "Claude Code", recipient: "Anthropic", initialModel: "" },
+} as const satisfies Record<
+  DirectAgent,
+  { label: string; recipient: string; initialModel: string }
+>;
+export const agentModelSchema = z
+  .string()
+  .max(128)
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/);
+
 // Keep local learning data out of requests to a remote provider.
 export const autoFillSchema = z.discriminatedUnion("source", [
   selection.extend({
@@ -86,7 +100,8 @@ export const autoFillSchema = z.discriminatedUnion("source", [
     history: emojiHistorySchema,
   }),
   selection.extend({
-    source: z.literal("astra"),
+    source: directAgentSchema,
+    model: agentModelSchema.optional(),
     sharePreviews: z.literal(true),
   }),
 ]);

@@ -777,7 +777,7 @@ it.each([1, 2, 3])(
   },
 );
 
-it.each(["Local", "Astra"])(
+it.each(["Local", "Codex", "Claude Code"] as const)(
   "runs %s directly without clipboard, MCP, or per-sticker approval",
   async (source) => {
     const { default: AutoFillDialog } =
@@ -786,7 +786,7 @@ it.each(["Local", "Astra"])(
       .fn<StickerSmithApi["stickers"]["autoFill"]>()
       .mockResolvedValue({
         packId: "pack",
-        source: source === "Local" ? "Local vision" : "Astra",
+        source: source === "Local" ? "Local vision" : source,
         assignments: [{ stickerId: "happy", emojis: ["🥰"] }],
       });
     const unsubscribe = vi.fn();
@@ -819,11 +819,19 @@ it.each(["Local", "Astra"])(
       );
       expect(button("Local").getAttribute("aria-pressed")).toBe("true");
       expect(button("MCP").disabled).toBe(true);
-      if (source === "Astra") await act(async () => button("Astra").click());
+      if (source !== "Local") {
+        await act(async () => button(source).click());
+        expect(document.body.textContent).toContain(
+          source === "Codex" ? "OpenAI" : "Anthropic",
+        );
+        expect(document.body.textContent).toContain(
+          source === "Codex" ? "gpt-6.3-astra" : "Claude Code default",
+        );
+      }
       expect(autoFill).not.toHaveBeenCalled();
       await act(async () =>
         button(
-          source === "Local" ? "Auto-fill locally" : "Send to Astra & fill",
+          source === "Local" ? "Auto-fill locally" : `Send to ${source} & fill`,
         ).click(),
       );
       const expected = {
@@ -834,8 +842,13 @@ it.each(["Local", "Astra"])(
         limit: 1,
       };
       expect(autoFill).toHaveBeenCalledExactlyOnceWith(
-        source === "Astra"
-          ? { ...expected, source: "astra", sharePreviews: true }
+        source !== "Local"
+          ? {
+              ...expected,
+              source: source === "Codex" ? "codex" : "claude",
+              model: source === "Codex" ? "gpt-6.3-astra" : undefined,
+              sharePreviews: true,
+            }
           : {
               ...expected,
               source: "local",
@@ -854,7 +867,7 @@ it.each(["Local", "Astra"])(
   },
 );
 
-it("cancels an outstanding Astra job when review closes and ignores a late response", async () => {
+it("cancels an outstanding Claude Code job when review closes and ignores a late response", async () => {
   const { default: AutoFillDialog } =
     await import("../src/renderer/components/emojiReview/AutoFillDialog");
   const pending =
@@ -887,15 +900,34 @@ it("cancels an outstanding Astra job when review closes and ignores a late respo
       />,
     ),
   );
-  await act(async () => button("Astra").click());
-  await act(async () => button("Send to Astra & fill").click());
+  await act(async () => button("Codex").click());
+  await act(async () => button("Claude Code").click());
+  const input = document.querySelector("details input")!;
+  const setModel = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  expect(document.body.textContent).not.toContain("gpt-6.3-astra");
+  await setModel("--help");
+  expect(button("Send to Claude Code & fill").disabled).toBe(true);
+  await setModel("sonnet");
+  await act(async () => button("Send to Claude Code & fill").click());
+  expect(autoFill.mock.calls[0][0]).toMatchObject({
+    source: "claude",
+    model: "sonnet",
+    sharePreviews: true,
+  });
   expect(button("Local").disabled).toBe(true);
   act(() => root.unmount());
   expect(cancelAutoFill).toHaveBeenCalledExactlyOnceWith(
     autoFill.mock.calls[0][0].jobId,
   );
   await act(async () =>
-    pending.resolve({ packId: "pack", source: "Astra", assignments: [] }),
+    pending.resolve({ packId: "pack", source: "Claude Code", assignments: [] }),
   );
   expect(onFilled).not.toHaveBeenCalled();
 });

@@ -7,7 +7,7 @@ import { autoFillSchema } from "@sticker-smith/shared";
 import { createTestLibrary, mediaTest } from "./testLibrary";
 import { ConverterService } from "../src/main/services/converter/service";
 import { autoFill } from "../src/main/services/autoFill";
-import * as astra from "../src/main/services/astra";
+import * as agents from "../src/main/services/emojiAgents";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -18,29 +18,36 @@ const selection = {
   limit: 1,
   jobId: randomUUID(),
 } as const;
-it("requires explicit sharing and rejects local data and alternate commands in an Astra job", () => {
-  const job = { ...selection, source: "astra", sharePreviews: true };
-  expect(autoFillSchema.parse(job)).toEqual(job);
-  for (const override of [
-    { sharePreviews: false },
-    { sharePreviews: undefined },
-    { source: "local" },
-    { examples: [] },
-    { history: {} },
-    { path: "/tmp/input" },
-    { command: "something" },
-    { limit: 4 },
-    { stickerIds: ["1", "1"] },
-    { stickerIds: [] },
-  ])
-    expect(autoFillSchema.safeParse({ ...job, ...override }).success).toBe(
-      false,
-    );
-});
+it.each(["codex", "claude"])(
+  "requires explicit sharing and rejects local data and alternate commands for %s",
+  (source) => {
+    const job = { ...selection, source, sharePreviews: true };
+    expect(autoFillSchema.parse(job)).toEqual(job);
+    for (const override of [
+      { sharePreviews: false },
+      { sharePreviews: undefined },
+      { source: "local" },
+      { examples: [] },
+      { history: {} },
+      { path: "/tmp/input" },
+      { command: "something" },
+      { source: "unknown" },
+      { model: "--help" },
+      { model: "sonnet --tools Bash" },
+      { model: "x".repeat(129) },
+      { limit: 4 },
+      { stickerIds: ["1", "1"] },
+      { stickerIds: [] },
+    ])
+      expect(autoFillSchema.safeParse({ ...job, ...override }).success).toBe(
+        false,
+      );
+  },
+);
 
 it("maps results by the exact preview keys, rejecting missing, extra or malformed entries", () => {
   const parse = (value: unknown) =>
-    astra.parseAstra(JSON.stringify(value), ["image1", "image2"]);
+    agents.parseChoices(value, ["image1", "image2"]);
   expect(parse({ image2: [], image1: ["💦"] })).toEqual([["💦"], []]);
   for (const entry of [
     { image1: [] },
@@ -69,9 +76,14 @@ it.skipIf(process.platform === "win32")(
     );
     vi.stubEnv("STICKER_SMITH_CODEX", executable);
     const png = Buffer.from("fixture").toString("base64");
-    expect(await astra.askAstra([png], new AbortController().signal)).toEqual([
-      ["👍"],
-    ]);
+    expect(
+      await agents.askAgent(
+        [png],
+        new AbortController().signal,
+        "codex",
+        "gpt-6.3-astra",
+      ),
+    ).toEqual([["👍"]]);
     const run = JSON.parse(await fs.readFile(log, "utf8"));
     expect(run.files.sort()).toEqual(["image1.png", "schema.json"]);
     expect(run.image).toBe("fixture");
@@ -89,8 +101,89 @@ it.skipIf(process.platform === "win32")(
     await expect(fs.stat(run.dir)).rejects.toThrow(/ENOENT/);
     vi.stubEnv("STICKER_SMITH_CODEX", path.join(root, "missing"));
     await expect(
-      astra.askAstra([png], new AbortController().signal),
+      agents.askAgent(
+        [png],
+        new AbortController().signal,
+        "codex",
+        "gpt-6.3-astra",
+      ),
     ).rejects.toThrow(/CLI unavailable/);
+  },
+);
+
+it.skipIf(process.platform === "win32")(
+  "sends only inline previews to Claude Code and accepts only a successful structured result",
+  async () => {
+    const { root } = await createTestLibrary();
+    const executable = path.join(root, "fixture claude");
+    const log = path.join(root, "run.json");
+    const reply = path.join(root, "reply");
+    await fs.writeFile(
+      executable,
+      `#!${process.execPath}
+    const fs=require("node:fs")
+    const input=JSON.parse(fs.readFileSync(0,"utf8"))
+    fs.writeFileSync(${JSON.stringify(log)},JSON.stringify({dir:process.cwd(),files:fs.readdirSync("."),args:process.argv.slice(2),input}))
+    console.log(JSON.stringify({type:"assistant",text:"ignore me"}))
+    console.log(fs.readFileSync(${JSON.stringify(reply)},"utf8"))
+  `,
+      { mode: 0o700 },
+    );
+    vi.stubEnv("STICKER_SMITH_CLAUDE", executable);
+    vi.stubEnv("STICKER_SMITH_CODEX", path.join(root, "missing"));
+    const pngs = ["first", "second"].map((value) =>
+      Buffer.from(value).toString("base64"),
+    );
+    const result = {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      structured_output: { image2: ["😡"], image1: ["😂"] },
+    };
+    await fs.writeFile(reply, JSON.stringify(result));
+    const ask = (model?: string) =>
+      agents.askAgent(pngs, new AbortController().signal, "claude", model);
+    expect(await ask()).toEqual([["😂"], ["😡"]]);
+    const run = JSON.parse(await fs.readFile(log, "utf8"));
+    expect(run.files).toEqual([]);
+    expect(run.args).not.toContain("--model");
+    expect(run.args).toEqual(
+      expect.arrayContaining([
+        "--no-session-persistence",
+        "--restricted",
+        "--safe-mode",
+        "--strict-mcp-config",
+        "--json-schema",
+      ]),
+    );
+    expect(run.args[run.args.indexOf("--tools") + 1]).toBe("");
+    expect(run.input.message.content).toEqual([
+      ...pngs.map((data) => ({
+        type: "image",
+        source: { type: "base64", media_type: "image/png", data },
+      })),
+      { type: "text", text: expect.any(String) },
+    ]);
+    await expect(fs.stat(run.dir)).rejects.toThrow(/ENOENT/);
+    for (const override of [
+      { is_error: true },
+      { subtype: "error_max_turns" },
+      {
+        structured_output: undefined,
+        result: JSON.stringify(result.structured_output),
+      },
+      { structured_output: { image1: ["oops"] } },
+    ]) {
+      await fs.writeFile(reply, JSON.stringify({ ...result, ...override }));
+      await expect(ask("sonnet")).rejects.toThrow(
+        /Claude Code could not return valid emoji/,
+      );
+    }
+    const failed = JSON.parse(await fs.readFile(log, "utf8"));
+    expect(failed.args[failed.args.indexOf("--model") + 1]).toBe("sonnet");
+    await expect(fs.stat(failed.dir)).rejects.toThrow(/ENOENT/);
+    vi.stubEnv("STICKER_SMITH_CLAUDE", path.join(root, "missing"));
+    await expect(ask()).rejects.toThrow(/Claude Code CLI unavailable/);
   },
 );
 
@@ -114,7 +207,8 @@ async function fixture() {
     jobId: randomUUID(),
     revision: before.pack.updatedAt,
     limit: 2,
-    source: "astra",
+    source: "claude",
+    model: "sonnet",
     sharePreviews: true,
   });
   return { library, packId, input, privateId, before };
@@ -125,7 +219,7 @@ mediaTest(
   async () => {
     const { library, packId, input, privateId, before } = await fixture();
     const ask = vi
-      .spyOn(astra, "askAstra")
+      .spyOn(agents, "askAgent")
       .mockImplementation(async (images) => {
         expect((await library.getPack(packId)).pack.updatedAt).toEqual(
           before.pack.updatedAt,
@@ -149,6 +243,11 @@ mediaTest(
     expect(ask).not.toHaveBeenCalled();
     const result = await autoFill(library, input, signal, progress);
     expect(ask.mock.calls.map(([images]) => images.length)).toEqual([6, 1]);
+    expect(ask.mock.calls.map(([, , agent, model]) => [agent, model])).toEqual([
+      ["claude", "sonnet"],
+      ["claude", "sonnet"],
+    ]);
+    expect(result.source).toBe("Claude Code");
     expect(progress.mock.calls).toEqual([[6], [7]]);
     expect(result.assignments).toEqual(
       input.stickerIds.map((stickerId) => ({
@@ -168,7 +267,7 @@ mediaTest(
     const { library, input, packId, before } = await fixture();
     const abort = new AbortController();
     const ask = vi
-      .spyOn(astra, "askAstra")
+      .spyOn(agents, "askAgent")
       .mockImplementation(async (images) => images.map(() => ["😃"]));
     await expect(
       autoFill(library, input, abort.signal, () => abort.abort()),
@@ -205,12 +304,12 @@ mediaTest(
 );
 
 mediaTest(
-  "local text works without weights and never tries Astra",
+  "local text works without weights and never tries a remote agent",
   async () => {
     const { library, input } = await fixture();
     vi.stubEnv("STICKER_SMITH_EMOJI_MODEL", "/missing/weights");
     const ask = vi
-      .spyOn(astra, "askAstra")
+      .spyOn(agents, "askAgent")
       .mockRejectedValue(Error("Unexpected transmission"));
     const result = await autoFill(
       library,
