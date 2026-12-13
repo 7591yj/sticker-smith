@@ -106,8 +106,9 @@ storage is disabled during these tests.
 
 ## Automatic emoji selection after import
 
-Open **Emoji settings** from the application menu on macOS, the File menu
-on Windows or Linux, the **Add stickers** dropdown, or the command palette.
+Open **Settings** from the application menu on macOS (⌘,) or the File menu
+on Windows or Linux (Ctrl+,). **Emoji settings** in the **Add stickers**
+dropdown and command palette opens the same window.
 Automatic selection starts off. Choose a source and save the setting once
 for all packs on this device.
 

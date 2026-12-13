@@ -151,6 +151,40 @@ it("leaves unmatched stickers empty and never guesses after a remote failure", a
   expect((await run()).assignments).toEqual([]);
 });
 
+it("opens app settings with the comma shortcut and only opts into preview sharing after saving", async () => {
+  installStickerSmithMock({
+    getState: async () => createDisconnectedTelegramState(),
+    syncOwnedPacks: vi.fn(),
+  });
+  const { root } = await renderApp();
+  try {
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: ",", metaKey: true }),
+      );
+    });
+    const dialog = document.querySelector(".emoji-settings")!;
+    const source = (value: string) =>
+      dialog.querySelector<HTMLInputElement>(`input[value="${value}"]`)!;
+    expect(source("off").checked).toBe(true);
+    expect(source("mcp").disabled).toBe(true);
+    act(() => source("codex").click());
+    expect(dialog.textContent).toContain("OpenAI");
+    act(() => source("claude").click());
+    expect(dialog.textContent).toContain("Anthropic");
+    expect(readImportPreference()).toEqual({ source: "off" });
+    act(() =>
+      dialog.querySelector<HTMLButtonElement>(".MuiButton-contained")!.click(),
+    );
+    expect(readImportPreference()).toEqual({
+      source: "claude",
+      sharePreviews: true,
+    });
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("keeps the gallery interactive and saves just the first prediction after import", async () => {
   let current = details;
   let created = false;
@@ -199,10 +233,12 @@ it("keeps the gallery interactive and saves just the first prediction after impo
     await act(async () => button!.click());
   };
   try {
-    act(() => menu("emoji-settings"));
+    act(() => menu(","));
     act(() =>
       document
-        .querySelectorAll<HTMLInputElement>(".emoji-settings input")[1]
+        .querySelector<HTMLInputElement>(
+          '.emoji-settings input[value="local"]',
+        )!
         .click(),
     );
     await click("Save settings");

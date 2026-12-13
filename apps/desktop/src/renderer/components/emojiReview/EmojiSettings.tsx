@@ -1,14 +1,17 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { directAgents, directAgentSchema } from "@sticker-smith/shared";
-import Tune from "@mui/icons-material/Tune";
+import ComputerOutlined from "@mui/icons-material/ComputerOutlined";
+import CloudUploadOutlined from "@mui/icons-material/CloudUploadOutlined";
+import BlockOutlined from "@mui/icons-material/BlockOutlined";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
+import Tooltip from "@mui/material/Tooltip";
 import { useCommands } from "../CommandCenter";
-import { emojiSettingsCommand, emojiSettingsLabel } from "../../../shortcuts";
+import { emojiSettingsLabel } from "../../../shortcuts";
 import {
   readImportPreference,
   storeImportPreference,
@@ -22,7 +25,7 @@ export function EmojiSettingsCommand() {
   useCommands("Workspace", [
     {
       label: emojiSettingsLabel,
-      menuId: emojiSettingsCommand,
+      shortcut: ",",
       run: () => setOpen(true),
     },
   ]);
@@ -31,11 +34,37 @@ export function EmojiSettingsCommand() {
 
 export function EmojiSettings({ onClose }: { onClose: () => void }) {
   const [choice, setChoice] = useState<ImportPreference>(readImportPreference);
+  const description = useId();
   const [error, setError] = useState(false);
   const connection = useAgentConnection(true);
   const stale =
     choice.source === "mcp" &&
     (choice.connectionId !== connection?.connectionId || !connection.sampling);
+  const sources = [
+    { source: "off", label: "Off" },
+    { source: "local", label: "Local model" },
+    ...directAgentSchema.options.map((source) => ({
+      source,
+      label: directAgents[source].label,
+    })),
+    { source: "mcp", label: "MCP" },
+  ] as const;
+
+  function select(source: ImportPreference["source"]) {
+    if (source === "mcp") {
+      if (connection?.sampling)
+        setChoice({
+          source,
+          connectionId: connection.connectionId,
+          client: connection.client,
+        });
+    } else if (source === "off" || source === "local") {
+      setChoice({ source });
+    } else {
+      setChoice({ source, sharePreviews: true });
+    }
+  }
+
   function save() {
     try {
       storeImportPreference(choice);
@@ -52,98 +81,106 @@ export function EmojiSettings({ onClose }: { onClose: () => void }) {
       onClose={onClose}
     >
       <DialogTitle>
-        <Tune fontSize="small" />
-        Emoji settings
+        <span className="app-monogram" aria-hidden="true">
+          St
+        </span>
+        Settings
+        <span className="review-count">All packs on this device</span>
       </DialogTitle>
       <DialogContent>
-        <h2>Automatic emoji selection</h2>
-        <p>
-          Save the first match for each new sticker automatically in every pack.
-          Click any emoji in the gallery to change it.
-        </p>
-        <div role="radiogroup" aria-label="Automatic emoji selection">
-          <label>
-            <input
-              type="radio"
-              name="after-import"
-              checked={choice.source === "off"}
-              onChange={() => setChoice({ source: "off" })}
-            />
-            <span>
-              Off<small>Leave new stickers untagged.</small>
-            </span>
-          </label>
-          <label>
-            <input
-              type="radio"
-              name="after-import"
-              checked={choice.source === "local"}
-              onChange={() => setChoice({ source: "local" })}
-            />
-            <span>
-              Local model
-              <small>
-                Keep images on this device. Without an installed model, use
-                filenames and saved preferences.
-              </small>
-            </span>
-          </label>
-          {directAgentSchema.options.map((source) => (
-            <label key={source}>
-              <input
-                type="radio"
-                name="after-import"
-                checked={choice.source === source}
-                onChange={() => setChoice({ source, sharePreviews: true })}
-              />
-              <span>
-                {directAgents[source].label}
-                <small>
-                  Send previews to {directAgents[source].recipient} on every
-                  import using your signed-in CLI and account allowance.
-                </small>
-              </span>
-            </label>
-          ))}
-          <label>
-            <input
-              type="radio"
-              name="after-import"
-              disabled={!connection?.sampling}
-              checked={choice.source === "mcp" && !stale}
-              onChange={() =>
-                connection?.sampling &&
-                setChoice({
-                  source: "mcp",
-                  connectionId: connection.connectionId,
-                  client: connection.client,
-                })
-              }
-            />
-            <span>
-              MCP
-              {connection && (
+        <div className="import-options">
+          <div role="radiogroup" aria-label="Automatic emoji selection">
+            {sources.map(({ source, label }) => {
+              const unavailable = source === "mcp" && !connection?.sampling;
+              return (
+                <label key={source}>
+                  <input
+                    type="radio"
+                    name="after-import"
+                    value={source}
+                    disabled={unavailable}
+                    checked={choice.source === source && !stale}
+                    onChange={() => select(source)}
+                  />
+                  {label}
+                  {unavailable && (
+                    <Tooltip
+                      describeChild
+                      placement="top"
+                      title={
+                        connection
+                          ? "This MCP client doesn’t support image sampling."
+                          : "Choose Connect agent in the app menu and connect a client that supports image sampling."
+                      }
+                    >
+                      <small tabIndex={0}>
+                        {connection ? "Unavailable" : "Offline"}
+                      </small>
+                    </Tooltip>
+                  )}
+                </label>
+              );
+            })}
+          </div>
+          <section
+            className="import-detail"
+            aria-live="polite"
+            id={description}
+          >
+            <h3>Automatic emoji on import</h3>
+            {stale ? (
+              <p>
+                The previous MCP connection ended. Select a source to resume
+                automatic picks or choose Off.
+              </p>
+            ) : choice.source === "off" ? (
+              <p>
+                New stickers stay untagged. Click <strong>+ Emoji</strong> in
+                the gallery to add one, or choose a source for future imports.
+              </p>
+            ) : (
+              <p>
+                Sticker Smith adds the first match to each new, untagged
+                sticker. Click any emoji in the gallery to change it.
+              </p>
+            )}
+            <div className="import-sharing">
+              {choice.source === "off" || stale ? (
                 <>
-                  {" "}
-                  · <bdi>{connection.client}</bdi>
+                  <BlockOutlined />
+                  <span>No previews are shared on import.</span>
+                </>
+              ) : choice.source === "local" ? (
+                <>
+                  <ComputerOutlined />
+                  <span>
+                    Images stay on this device. Without a local model, Sticker
+                    Smith uses filenames and saved preferences.
+                  </span>
+                </>
+              ) : choice.source === "mcp" ? (
+                <>
+                  <CloudUploadOutlined />
+                  <span>
+                    Each import sends previews to <bdi>{choice.client}</bdi> for
+                    this connection only. Its provider may receive the images
+                    and charge for usage.
+                  </span>
+                </>
+              ) : (
+                <>
+                  <CloudUploadOutlined />
+                  <span>
+                    Every import sends previews to{" "}
+                    <strong>{directAgents[choice.source].recipient}</strong>{" "}
+                    through your signed-in {directAgents[choice.source].label}{" "}
+                    CLI and uses your account allowance.
+                  </span>
                 </>
               )}
-              <small>
-                {!connection
-                  ? "Connect an MCP client with image sampling to use this option."
-                  : !connection.sampling
-                    ? "This client doesn’t support automatic sampling."
-                    : "Automatically send previews of new stickers to this client for this connection. Its provider may receive the images and charge for usage."}
-              </small>
-            </span>
-          </label>
+            </div>
+          </section>
         </div>
-        {stale && (
-          <Alert severity="info">
-            The previous MCP connection ended. Select a source to resume
-            automatic picks.
-          </Alert>
-        )}
         {error && (
           <Alert severity="error">
             Could not save settings on this device.
@@ -152,7 +189,12 @@ export function EmojiSettings({ onClose }: { onClose: () => void }) {
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Cancel</Button>
-        <Button variant="contained" disabled={stale} onClick={save}>
+        <Button
+          variant="contained"
+          aria-describedby={description}
+          disabled={stale}
+          onClick={save}
+        >
           Save settings
         </Button>
       </DialogActions>

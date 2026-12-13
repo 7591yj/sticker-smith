@@ -12,9 +12,9 @@ export const workspaceShortcuts = {
   k: "Search commands and packs",
   b: "Toggle sidebar",
   i: "Toggle inspector",
+  ",": "Settings",
   "/": "Keyboard shortcuts",
 } as const;
-export const emojiSettingsCommand = "emoji-settings";
 export const emojiSettingsLabel = "Emoji settings";
 export const agentCommand = "agent";
 export const agentLabel = (connected: boolean) =>

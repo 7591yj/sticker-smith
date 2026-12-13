@@ -7,8 +7,6 @@ import {
 import {
   agentCommand,
   agentLabel,
-  emojiSettingsCommand,
-  emojiSettingsLabel,
   workspaceShortcuts,
   type WorkspaceShortcut,
 } from "../shortcuts";
@@ -52,7 +50,7 @@ function buildMenu(connected: boolean) {
       },
     }) satisfies MenuItemConstructorOptions;
   const agent = action(agentLabel(connected), agentCommand);
-  const settings = action(emojiSettingsLabel, emojiSettingsCommand);
+  const settings = { ...item(","), label: workspaceShortcuts[","] + "…" };
   const separator = { type: "separator" } as const;
   const template: MenuItemConstructorOptions[] = [
     {
