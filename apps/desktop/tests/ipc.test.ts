@@ -81,7 +81,7 @@ const hoisted = vi.hoisted(() => {
 });
 
 vi.mock("electron", () => ({
-  app: { isPackaged: true },
+  app: { commandLine: { hasSwitch: () => false } },
   BrowserWindow: {
     getAllWindows: hoisted.getAllWindowsMock,
     fromWebContents: hoisted.fromWebContentsMock,
@@ -124,6 +124,14 @@ describe("ipc", () => {
     hoisted.settingsService.getConfig.mockResolvedValue({
       libraryRoot: "/tmp/library",
     });
+  });
+
+  it("keeps review inactive until an MCP client connects", async () => {
+    const host = registerIpc();
+    await expect(
+      hoisted.registeredHandlers.get("review.state")?.({}),
+    ).resolves.toBeNull();
+    expect(() => host.active()).toThrow(/connection changed/);
   });
 
   it("converts every imported folder item before returning the new pack", async () => {

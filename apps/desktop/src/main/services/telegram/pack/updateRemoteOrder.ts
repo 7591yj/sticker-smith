@@ -19,6 +19,7 @@ export async function reorderRemoteStickers(
     if (!moved?.fileId)
       throw Error("Missing Telegram sticker identity during reorder.");
     if (index === position) continue;
+    await options.review?.beforeWrite();
     await options.auth.tdlibService.setStickerPositionInSet({
       fileId: moved.fileId,
       position,

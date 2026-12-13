@@ -4,12 +4,14 @@ import path from "node:path";
 import {
   telegramPublicationReceiptSchema,
   type PublishLocalPackInput,
+  type StickerPackDetails,
 } from "@sticker-smith/shared";
 import { pathExists } from "../../../utils/fsUtils";
 import { describeTdlibError } from "../auth/service";
 import type { TelegramPackMutationServiceOptions } from "./mutationTypes";
 import {
   getIconSticker,
+  getPackStickers,
   validateTelegramPackStickers,
   verifyRemoteContents,
 } from "./updateStickers";
@@ -36,17 +38,13 @@ async function saveReceipt(
   await fs.rename(temp, file);
 }
 
-export async function publishLocalPack(
-  options: TelegramPackMutationServiceOptions,
-  { packId, title, shortName }: PublishLocalPackInput,
+export async function publicationStatus(
+  details: StickerPackDetails,
+  accountId: number,
+  title: string,
+  shortName: string,
 ) {
-  const { auth, emit, libraryService, syncService } = options;
-  const { sessionUser } = await auth.requireConnectedState();
-  if (!sessionUser) throw Error("A Telegram user session is required.");
-  const details = await libraryService.getPack(packId);
-  if (details.pack.source !== "local")
-    throw Error("Only local packs can be uploaded to Telegram.");
-  const items = await validateTelegramPackStickers(details, title);
+  const items = getPackStickers(details);
   const cover = getIconSticker(details);
   const signature = createHash("sha256")
     .update(
@@ -59,15 +57,39 @@ export async function publishLocalPack(
     .digest("hex");
   const file = path.join(
     details.pack.rootPath,
-    `.publish-${sessionUser.id}-${shortName.toLowerCase()}.json`,
+    `.publish-${accountId}-${shortName.toLowerCase()}.json`,
+  );
+  return { file, signature, prior: await readReceipt(file, signature) };
+}
+
+export async function publishLocalPack(
+  options: TelegramPackMutationServiceOptions,
+  { packId, title, shortName }: PublishLocalPackInput,
+) {
+  const { auth, emit, libraryService, syncService } = options;
+  const { sessionUser } = await auth.requireConnectedState();
+  if (!sessionUser) throw Error("A Telegram user session is required.");
+  const details =
+    options.review?.details ?? (await libraryService.getPack(packId));
+  if (details.pack.source !== "local")
+    throw Error("Only local packs can be uploaded to Telegram.");
+  const items = await validateTelegramPackStickers(details, title);
+  const cover = getIconSticker(details);
+  const { file, signature, prior } = await publicationStatus(
+    details,
+    sessionUser.id,
+    title,
+    shortName,
   );
   const client = auth.tdlibService;
-  let receipt = await readReceipt(file, signature);
+  let receipt = prior;
+  options.review?.verifyReceipt(receipt);
   let creating = false;
   emit({ type: "publish_started", localPackId: packId });
   try {
     if (!receipt) {
       await client.checkStickerSetName(shortName);
+      await options.review?.beforeWrite("create");
       creating = true;
       const id = await client.createNewStickerSet({
         title,
@@ -80,10 +102,13 @@ export async function publishLocalPack(
       });
       receipt = { id, signature, coverDone: !cover };
       await saveReceipt(file, receipt);
+      await options.review?.confirmUpload();
     }
     const remote = await syncService.getRemoteStickerSetOrThrow(receipt.id);
     verifyRemoteContents(details, remote, title, shortName);
+    if (prior) options.review?.verifyRemote(remote);
     if (cover && !receipt.coverDone) {
+      await options.review?.beforeWrite("cover");
       await client.setStickerSetThumbnail({
         shortName,
         thumbnailPath: cover.absolutePath,
@@ -91,6 +116,7 @@ export async function publishLocalPack(
       });
       receipt.coverDone = true;
       await saveReceipt(file, receipt);
+      await options.review?.confirmUpload();
     }
     emit({
       type: "publish_finished",
