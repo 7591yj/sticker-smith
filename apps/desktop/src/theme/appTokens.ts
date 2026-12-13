@@ -1,28 +1,12 @@
 import { appCopy } from "./appCopy";
 
-const APP_FONT_FAMILY = [
-  '"Sarasa Mono SC"',
-  '"Sarasa Mono TC"',
-  '"Sarasa Mono J"',
-  '"Sarasa Mono K"',
-  '"Noto Sans Mono CJK SC"',
-  '"Noto Sans Mono CJK TC"',
-  '"Noto Sans Mono CJK JP"',
-  '"Noto Sans Mono CJK KR"',
-  '"Noto Sans CJK SC"',
-  '"Noto Sans CJK TC"',
-  '"Noto Sans CJK JP"',
-  '"Noto Sans CJK KR"',
-  '"Cascadia Mono"',
-  '"SFMono-Regular"',
-  "ui-monospace",
-  "monospace",
-].join(", ");
+const APP_FONT_FAMILY =
+  '-apple-system, BlinkMacSystemFont, "Segoe UI Variable", system-ui, "Noto Sans", sans-serif';
 
 const shapeRadiusPx = {
   small: 4,
-  control: 6,
-  panel: 8,
+  control: 5,
+  panel: 6,
   card: 12,
   thumbnail: 6,
 } as const;
@@ -48,7 +32,7 @@ const layoutSpacing = {
   browserToolbarTop: 1.25,
   browserToolbarBottom: 1,
   menuIconGap: 1.5,
-  sidebarPaddingX: 1.5,
+
   sectionLabelTop: 0.75,
   sectionLabelCompactTop: 0.5,
   sectionLabelBottom: 0.25,
@@ -60,61 +44,61 @@ const layoutSpacing = {
 export const appTokens = {
   colorScheme: "dark",
   colors: {
-    primary: "#60a5fa",
+    primary: "#8dc5ff",
     background: {
-      app: "#09090b",
-      surface: "#111118",
+      app: "#191a1c",
+      surface: "#292a2d",
     },
     text: {
-      primary: "#e2e8f0",
-      secondary: "#94a3b8",
-      contrast: "#000000",
+      primary: "#f0f1f3",
+      secondary: "#b4b7be",
+      contrast: "#10243a",
       inverseMuted: "rgba(255,255,255,0.8)",
     },
     border: {
-      subtle: "rgba(255, 255, 255, 0.08)",
+      subtle: "#424347",
     },
     overlay: {
       mediaLabel: "rgba(0,0,0,0.55)",
     },
-    error: "#f87171",
+    error: "#ff9997",
     status: {
       draft: {
-        main: "oklch(0.88 0.03 255)",
+        main: "oklch(0.81 0.03 255)",
         background: "oklch(0.70 0.04 255 / 0.16)",
         border: "oklch(0.70 0.04 255 / 0.28)",
-        contrast: "oklch(0.88 0.03 255)",
+        contrast: "oklch(0.81 0.03 255)",
       },
       ready: {
         main: "oklch(0.72 0.14 150)",
         background: "oklch(0.72 0.14 150 / 0.16)",
         border: "oklch(0.72 0.14 150 / 0.30)",
-        contrast: "oklch(0.89 0.07 150)",
+        contrast: "oklch(0.83 0.07 150)",
       },
       synced: {
         main: "primary.main",
         background: "rgba(96, 165, 250, 0.14)",
         border: "rgba(96, 165, 250, 0.32)",
-        contrast: "#bfdbfe",
+        contrast: "#8dc5ff",
       },
       modified: {
         main: "warning.main",
         background: "rgba(251, 191, 36, 0.14)",
         border: "rgba(251, 191, 36, 0.34)",
-        contrast: "#fde68a",
+        contrast: "#ffc278",
       },
       failed: {
         main: "oklch(0.72 0.16 25)",
         background: "oklch(0.72 0.16 25 / 0.17)",
         border: "oklch(0.72 0.16 25 / 0.34)",
-        contrast: "oklch(0.89 0.08 25)",
+        contrast: "oklch(0.83 0.08 25)",
       },
     },
   },
   typography: {
     fontFamily: APP_FONT_FAMILY,
     monoFontFamily: "ui-monospace, monospace",
-    fontSize: 13,
+    fontSize: 14,
     fontSizes: {
       overline: "0.68rem",
       caption: "0.75rem",
@@ -143,21 +127,20 @@ export const appTokens = {
     radius: shapeRadius,
   },
   layout: {
-    sidebarWidth: 264,
     panelHeaderMinHeight: 48,
     tabsMinHeight: 40,
     spacing: layoutSpacing,
     window: {
       width: 1600,
       height: 980,
-      minWidth: 1200,
-      minHeight: 720,
+      minWidth: 860,
+      minHeight: 610,
     },
   },
   sizes: {
     preview: {
-      thumbnail: 20,
-      fallbackIcon: 16,
+      thumbnail: 34,
+      fallbackIcon: 20,
       fileTypeIcon: 28,
       gridMinWidth: 96,
       aspectRatio: "1 / 1",
@@ -165,7 +148,6 @@ export const appTokens = {
       badgeIcon: 10,
     },
     icon: {
-      sidebarBrand: 18,
       panelAction: 17,
       action: 16,
       compactAction: 15,

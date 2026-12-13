@@ -255,6 +255,9 @@ describe("desktop app state", () => {
     });
 
     const { root } = await renderApp(flushEffects);
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>(".project-link")?.click(),
+    );
 
     await act(async () => {
       conversionListener?.({
@@ -265,7 +268,9 @@ describe("desktop app state", () => {
       await flushEffects();
     });
 
-    expect(document.body.textContent).toContain("Converting 2 files");
+    expect(
+      document.querySelector(".grid-foot .import-status")?.textContent,
+    ).toContain("Converting 2 files");
 
     await act(async () => {
       conversionListener?.({
@@ -284,6 +289,7 @@ describe("desktop app state", () => {
       await flushEffects();
     });
 
+    expect(document.querySelector(".import-status")).toBeNull();
     expect(document.body.textContent).toContain(
       "Some files could not be added",
     );

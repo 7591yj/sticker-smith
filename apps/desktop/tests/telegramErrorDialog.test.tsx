@@ -129,6 +129,20 @@ describe("telegram error dialog", () => {
       stickerSmith: {
         telegram: {
           getState: vi.fn(async () => createConnectedTelegramState()),
+          review: vi.fn(async () => ({
+            revision: "2026-03-12T00:00:00.000Z",
+            fingerprint: "confirmed",
+            rows: [
+              {
+                key: "title",
+                label: "Title",
+                changed: true,
+                source: "New",
+                verified: "Old",
+                live: "Old",
+              },
+            ],
+          })),
           updateTelegramPack: vi.fn(async () => {
             throw new Error("Telegram is not connected.");
           }),
@@ -181,8 +195,17 @@ describe("telegram error dialog", () => {
               createdAt: "2026-03-12T00:00:00.000Z",
               updatedAt: "2026-03-12T00:00:00.000Z",
             },
-            stickers: [],
-                  })),
+            stickers: [
+              {
+                id: "s",
+                packId: "telegram-pack",
+                order: 0,
+                relativePath: "cat.webm",
+                emojiList: ["🙂"],
+                sizeBytes: 12,
+              },
+            ],
+          })),
         },
         conversion: {
           subscribe: vi.fn(() => () => undefined),
@@ -193,8 +216,11 @@ describe("telegram error dialog", () => {
 
     const { root } = await renderApp();
 
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>(".project-link")?.click(),
+    );
     const pushButton = [...document.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("Update"),
+      button.textContent?.includes("Review update"),
     );
     expect(pushButton).toBeDefined();
 
@@ -203,6 +229,23 @@ describe("telegram error dialog", () => {
       await Promise.resolve();
     });
 
+    expect(
+      window.stickerSmith.telegram.updateTelegramPack,
+    ).not.toHaveBeenCalled();
+    const confirm = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent === "Update this link",
+    );
+    expect(confirm?.disabled).toBe(false);
+    await act(async () => confirm?.click());
+    expect(
+      window.stickerSmith.telegram.updateTelegramPack,
+    ).toHaveBeenCalledWith({
+      packId: "telegram-pack",
+      review: {
+        revision: "2026-03-12T00:00:00.000Z",
+        fingerprint: "confirmed",
+      },
+    });
     expect(document.body.textContent).toContain("Telegram update failed");
     expect(document.body.textContent).toContain("Telegram is not connected.");
 

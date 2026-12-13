@@ -4,7 +4,11 @@ import { appTokens } from "../theme/appTokens";
 export const appTheme = createTheme({
   palette: {
     mode: appTokens.colorScheme,
-    primary: { main: appTokens.colors.primary },
+    primary: {
+      main: appTokens.colors.primary,
+      contrastText: appTokens.colors.text.contrast,
+    },
+    secondary: { main: "#8dc5ff" },
     background: {
       default: appTokens.colors.background.app,
       paper: appTokens.colors.background.surface,
@@ -30,12 +34,51 @@ export const appTheme = createTheme({
           WebkitFontSmoothing: "antialiased",
           MozOsxFontSmoothing: "grayscale",
         },
+        ":focus-visible": { outline: "2px solid #8dc5ff", outlineOffset: 2 },
+        "@media (prefers-reduced-motion: reduce)": {
+          "*, *::before, *::after": {
+            animationDuration: "0s !important",
+            transitionDuration: "0s !important",
+          },
+        },
         body: { fontFamily: appTokens.typography.fontFamily },
         "*, *::before, *::after": { boxSizing: "border-box" },
       },
     },
+    MuiTooltip: { defaultProps: { disableInteractive: true, enterDelay: 450 } },
+    MuiSvgIcon: { styleOverrides: { root: { fontSize: 18 } } },
+    MuiButtonBase: { defaultProps: { disableRipple: true } },
+    MuiPaper: { styleOverrides: { root: { backgroundImage: "none" } } },
+    MuiDialogTitle: {
+      styleOverrides: { root: { fontSize: 16, fontWeight: 600 } },
+    },
+    MuiDialog: {
+      styleOverrides: {
+        paper: {
+          backgroundImage: "none",
+          borderRadius: 9,
+          border: "1px solid #48494d",
+        },
+        paperFullScreen: { borderRadius: 0, border: 0 },
+      },
+    },
     MuiButton: {
-      defaultProps: { disableRipple: false },
+      defaultProps: { disableElevation: true },
+      styleOverrides: {
+        root: {
+          textTransform: "none",
+          borderRadius: 5,
+          fontWeight: 600,
+          letterSpacing: 0,
+          minHeight: 28,
+          padding: "4px 10px",
+          fontSize: 12.5,
+          "&.Mui-focusVisible": {
+            outline: "2px solid #8dc5ff",
+            outlineOffset: 2,
+          },
+        },
+      },
     },
     MuiIconButton: {
       styleOverrides: {

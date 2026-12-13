@@ -1,155 +1,114 @@
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import InsertEmoticonIcon from "@mui/icons-material/InsertEmoticon";
-import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
-import IconButton from "@mui/material/IconButton";
-import Tooltip from "@mui/material/Tooltip";
-import Typography from "@mui/material/Typography";
-import type { StickerItem } from "@sticker-smith/shared";
-import { appTokens } from "../../../theme/appTokens";
-import { formatOrderLabel } from "../stickerOrder";
-import { InspectorRows } from "./StickerInspectorRows";
-import {
-  MultiStickerPreview,
-  SingleStickerPreview,
-} from "./StickerInspectorPreview";
-
-const inspectorActionButtonSx = {
-  height: 34,
-  minHeight: 34,
-  borderRadius: appTokens.shape.radius.control,
-  textTransform: "none",
-} as const;
-
-const inspectorDeleteButtonSx = {
-  ...inspectorActionButtonSx,
-  width: 34,
-  minWidth: 34,
-  color: "error.main",
-  border: 1,
-  borderColor: "error.main",
-  p: 0,
-  "&:hover": {
-    borderColor: "error.main",
-    bgcolor: "error.main",
-    color: "error.contrastText",
-  },
-} as const;
+import Close from "@mui/icons-material/Close";
+import ChevronLeft from "@mui/icons-material/ChevronLeft";
+import ChevronRight from "@mui/icons-material/ChevronRight";
+import Add from "@mui/icons-material/Add";
+import type { StickerItem, Trim } from "@sticker-smith/shared";
+import { formatBytes } from "../fileBrowser";
+import { outputLimit } from "./stickerStatus";
+import { ReviewValue } from "../ReviewValue";
+import { LoopEditor } from "./LoopEditor";
 
 export function StickerInspector({
-  selectedStickers,
+  sticker,
   onEditEmoji,
-  onDelete,
+  onClose,
+  rootPath,
+  onTrim,
+  onNavigate,
+  canTrim,
+  index,
+  count,
 }: {
-  selectedStickers: StickerItem[];
+  sticker: StickerItem;
   onEditEmoji: () => void;
-  onDelete: () => void;
+  onClose: () => void;
+  rootPath: string;
+  onTrim: (trim: Trim | null) => Promise<void>;
+  onNavigate: (index: number) => void;
+  canTrim: boolean;
+  index: number;
+  count: number;
 }) {
-  const selectedSticker =
-    selectedStickers.length === 1 ? selectedStickers[0] : null;
-  const title = selectedSticker
-    ? formatOrderLabel(selectedSticker.order)
-    : selectedStickers.length > 1
-      ? `${selectedStickers.length} selected`
-      : "No selection";
-
+  const name = sticker.originalFileName ?? sticker.relativePath;
+  const limit = outputLimit(!canTrim);
   return (
-    <Box
-      sx={{
-        minHeight: 0,
-        bgcolor: "rgba(255,255,255,0.012)",
-        p: 1.5,
-        display: { xs: "none", lg: "flex" },
-        flexDirection: "column",
-        gap: 1.5,
-      }}
-    >
-      <Box
-        sx={{
-          position: "relative",
-          aspectRatio: "1 / 1",
-          borderRadius: appTokens.shape.radius.thumbnail,
-          overflow: "hidden",
-          bgcolor: "background.paper",
-          border: 1,
-          borderColor: "divider",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        {selectedSticker ? (
-          <SingleStickerPreview sticker={selectedSticker} title={title} />
-        ) : selectedStickers.length > 1 ? (
-          <MultiStickerPreview stickers={selectedStickers} title={title} />
-        ) : (
-          <Typography
-            variant="subtitle2"
-            color="text.secondary"
-            sx={{
-              fontSize: appTokens.typography.fontSizes.subtitle,
-              fontFamily: appTokens.typography.monoFontFamily,
-            }}
-          >
-            {title}
-          </Typography>
-        )}
-      </Box>
-      {selectedSticker ? (
-        <>
-          <InspectorRows sticker={selectedSticker} />
-          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-            <Button
-              size="small"
-              variant="outlined"
-              startIcon={
-                <InsertEmoticonIcon
-                  sx={{ fontSize: appTokens.sizes.icon.compactAction }}
-                />
-              }
-              onClick={onEditEmoji}
-              sx={{ ...inspectorActionButtonSx, flex: 1 }}
-            >
-              {appTokens.copy.actions.editEmojis}
-            </Button>
-            <Tooltip title={appTokens.copy.actions.delete}>
-              <IconButton
-                size="small"
-                aria-label={appTokens.copy.actions.delete}
-                onClick={onDelete}
-                sx={inspectorDeleteButtonSx}
-              >
-                <DeleteOutlineIcon
-                  sx={{ fontSize: appTokens.sizes.icon.compactAction }}
-                />
-              </IconButton>
-            </Tooltip>
-          </Box>
-        </>
-      ) : selectedStickers.length > 1 ? (
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-          <Button
-            size="small"
-            variant="outlined"
+    <aside className="inspector" aria-label="Sticker inspector">
+      <header className="inspect-head">
+        <strong title={name}>{name}</strong>
+        <button
+          className="icon-tool"
+          aria-label="Previous sticker"
+          disabled={index <= 0}
+          onClick={() => onNavigate(index - 1)}
+        >
+          <ChevronLeft />
+        </button>
+        <span aria-live="polite">
+          {index + 1} / {count}
+        </span>
+        <button
+          className="icon-tool"
+          aria-label="Next sticker"
+          disabled={index >= count - 1}
+          onClick={() => onNavigate(index + 1)}
+        >
+          <ChevronRight />
+        </button>
+        <button
+          className="icon-tool"
+          aria-label="Close inspector"
+          onClick={onClose}
+        >
+          <Close />
+        </button>
+      </header>
+      {!sticker.downloadState || sticker.downloadState === "ready" ? (
+        <LoopEditor
+          key={sticker.id + sticker.updatedAt}
+          sticker={sticker}
+          canTrim={canTrim}
+          rootPath={rootPath}
+          onTrim={onTrim}
+        />
+      ) : (
+        <p className="inspector-hint">
+          Download or repair this sticker to preview it.
+        </p>
+      )}
+      {canTrim && (
+        <section className="adjust">
+          <h2>Emoji</h2>
+          <button
+            className="emoji-line"
+            aria-label="Edit emoji"
+            aria-describedby="inspector-emoji"
             onClick={onEditEmoji}
-            sx={{ ...inspectorActionButtonSx, flex: 1 }}
           >
-            {appTokens.copy.dialogs.editSelectedEmojis}
-          </Button>
-          <Tooltip title={appTokens.copy.actions.delete}>
-            <IconButton
-              size="small"
-              aria-label={appTokens.copy.actions.delete}
-              onClick={onDelete}
-              sx={inspectorDeleteButtonSx}
-            >
-              <DeleteOutlineIcon
-                sx={{ fontSize: appTokens.sizes.icon.compactAction }}
-              />
-            </IconButton>
-          </Tooltip>
-        </Box>
-      ) : null}
-    </Box>
+            {sticker.emojiList.length ? (
+              <span id="inspector-emoji">
+                <ReviewValue value={sticker.emojiList.join(" ")} />
+              </span>
+            ) : (
+              <small id="inspector-emoji">Add emoji for Telegram</small>
+            )}
+            <Add />
+          </button>
+        </section>
+      )}
+      <section className="adjust">
+        <div className="heading-row">
+          <h2>WebM {canTrim ? "sticker" : "cover"}</h2>
+          <span className={sticker.sizeBytes > limit ? "attention" : ""}>
+            {formatBytes(sticker.sizeBytes)} / {formatBytes(limit)}
+          </span>
+        </div>
+        <progress
+          aria-label="WebM file size"
+          max={limit}
+          value={sticker.sizeBytes}
+          data-exceeded={sticker.sizeBytes > limit}
+        />
+      </section>
+    </aside>
   );
 }

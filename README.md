@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center">
-   Video-sticker fiirst Telegram Sticker management
+   Create, review and update Telegram video stickers
 </p>
 
 <p align="center">
@@ -14,6 +14,43 @@
 
 Sticker Smith is an Electron desktop app for building Telegram sticker packs
 from local image and video assets and converting them to WebM.
+
+## Working with packs
+
+1. Use **New pack** to choose files, import a folder or start with an empty pack. For an existing Telegram video pack, connect your account and import your packs. The sidebar groups linked packs under **Telegram** and unpublished packs under **Local drafts**. Star a pack to keep it at the top of its group. The app remembers stars and the last open pack on this computer.
+2. Press Command or Ctrl + K to find a pack by name or paste its Telegram link. Press Enter to open the first match. Select a sticker in the grid to preview its loop in the inspector. The background swatches help check transparency. Use **Trim video** to preview and apply a 0.1–3 second loop from the original. Shift-click selects a range. Use Ctrl or Command to pick individual stickers. Arrow keys move the selection and Shift extends it.
+3. Click **+ Emoji** or replace emoji for a selection. Select **Incomplete** to find missing tags or media. Clear filters and use **Pack order** to drag stickers or move them with Alt and the arrow keys. **Undo** covers up to 20 edits per pack in this session, including emoji changes, reordering, deletion, pack renames and title changes. Background sticker conversion preserves history. Importing more files, changing a cover or synchronizing a pack can clear it. Removed media can still occupy disk space.
+4. **Export WebM** saves validated copies offline. Folder and numbering preferences belong to this project. **Open on phone** displays a QR code for the published version. Neither action sends draft changes to Telegram.
+5. **Review for Telegram** lets you set a separate Telegram title and choose the initial link. After publishing, **Review update** compares the local project, last verified version and live Telegram pack. Resolve phone edits individually and apply your choices to the draft. Check the result before choosing **Update this link**. The receipt shows the verified link. A later review checks for changes again.
+
+### Reviewing and recovering uploads
+
+The first publish review shows file sizes and emoji. Click the emoji next to a sticker to edit it before sending. **Show first affected sticker** opens the grid on a problem, and the **Too large** filter finds other files over their limit.
+
+If an upload stops, open **Resume upload** on the original pack. Sign in with the same account. Sticker Smith checks what reached Telegram before retrying. For an interrupted first publish, **Check and unlock draft** returns to editing only if Telegram confirms that the link is unused. If the link already exists, resume the original upload to finish verification.
+
+For updates, resolve any phone conflicts in the draft first. **Send on update** marks changes that need no further choice. Review the resulting draft before sending it to the existing link.
+
+See the [creator validation protocol](docs/creator-validation.md) for the second-revision and recovery exercises.
+
+### Keyboard shortcuts
+
+Use Command on macOS or Ctrl on Windows and Linux. Press **Command/Ctrl + K** to search available actions and packs locally. Type a pack name or paste a Telegram link, then use the arrow keys and Enter. Press the shortcut again or Escape to close the palette.
+
+| With Command or Ctrl | Action |
+| --- | --- |
+| B / I | Toggle the sidebar / inspector |
+| Shift + F / F | Find a pack / find a sticker |
+| N / O | Create a pack / add files to the active pack |
+| A / E | Select all visible stickers / edit the selection’s emoji |
+| Shift + E | Export WebM |
+| Z / Shift + Z | Undo / redo a pack edit |
+
+Press **?** outside text fields or open **Help → Keyboard shortcuts** for the full guide. In the grid, **E** edits emoji, **I** toggles the inspector and **/** focuses sticker search. Press Enter in search to select the first match.
+
+Tab enters the grid once. Use arrows to move, Shift with arrows to extend the selection, and Enter to inspect. Alt with arrows reorders stickers in the unfiltered **Pack order** view. Escape clears the selection. Delete or Backspace asks for confirmation before removing stickers.
+
+While typing, undo and redo apply to the text field. A new pack edit clears redo history.
 
 ## Workspace
 
@@ -67,6 +104,35 @@ profile and library. Development builds also enable it automatically when
 inside that home. This avoids macOS keychain prompts. Telegram credential
 storage is disabled during these tests.
 
+## Automatic emoji selection after import
+
+Open **Settings** from the application menu on macOS (⌘,) or the File menu
+on Windows or Linux (Ctrl+,). **Emoji settings** in the **Add stickers**
+dropdown and command palette opens the same window.
+Automatic selection starts off. Choose a source and save the setting once
+for all packs on this device.
+
+- **Local model** uses the [optional vision model](scripts/emoji-review.md)
+  on this device. If it is unavailable, the app checks filenames, aliases
+  and enabled learning preferences.
+- **Codex** or **Claude Code** sends previews of new stickers on every
+  import using the signed-in CLI and your provider allowance. Codex uses
+  GPT-6.3 Astra and Claude Code uses its default model.
+- **MCP** sends numbered previews to the selected connection if the client
+  supports image sampling. The client may ask for approval, forward images
+  to its provider or charge for use. This setting grants no project access.
+  After reconnecting, select the new connection in **Emoji settings**.
+
+Import files or a folder into a new or existing pack. After conversion,
+the gallery stays open while Sticker Smith saves the first match for each
+new, untagged sticker. Stickers with no match stay blank. Click an emoji
+under a sticker to change it, or use **Undo** to reverse the automatic
+batch. Stickers you tag or replace while the model runs keep your changes.
+**Cancel** stops remaining requests. Images already sent cannot be recalled.
+
+Switch the setting to **Off** to stop automatic selection. You can still use
+**Review emoji** and **Auto-fill emoji** from the gallery.
+
 ## Offline emoji review
 
 After importing a folder, open **Review emoji** in the sticker toolbar. The
@@ -78,8 +144,8 @@ pauses learning in review. The app remembers your choice of Local or Manual.
 
 Select a suggestion to accept it and advance, choose emoji manually, or skip.
 **Fill empty only** stages local matches and skips stickers with agent
-proposals in Agent-assisted mode. Use the dropdown to revisit a choice. **Undo** reverses one step,
-including a whole fill. **Save** writes all choices together and checks again
+proposals in Agent-assisted mode. Select a thumbnail to revisit a choice.
+**Undo** reverses one step, including a whole fill. **Save** writes all choices together and checks again
 that the stickers are empty. Discarding a review leaves tags untouched.
 
 **Pack aliases and learning** lets you map a filename word to an emoji for
@@ -156,8 +222,11 @@ entire fill from being saved.
 
 ## Ask a connected agent to suggest emoji
 
-Choose **Connect agent** in the sidebar and copy the MCP settings into a
-client that supports image results. Start the server in your client.
+Choose **Connect agent** from the application menu on macOS or the File
+menu on Windows and Linux. You can also press **⌘K** or **Ctrl+K** and search
+for **Connect agent**. Copy the MCP settings into a client that supports image
+results. Start the server in your client. While connected, **Agent access**
+appears in the sidebar and replaces **Connect agent** in the menu and palette.
 Connecting alone shares no stickers. Your agent may send images to its provider.
 
 Select stickers and choose **Auto-fill emoji → MCP**. Check the connected
@@ -293,13 +362,20 @@ when Codex starts. Run `codex mcp remove sticker_smith` to unregister it.
 - Deleted projects move to `trash/` in the library root. With the app closed,
   move a project folder back into `packs/` to restore it. Keep only one active
   copy per pack ID. Trash and archived drafts use disk space until removed.
-- Sync skips unpublished edits. Signing out archives mirrors in
-  `telegram/drafts/<user-id>/`. Sync after signing back into that account
-  restores them. If the app cannot identify the user, check `trash/`.
-- If an upload stops after creation, retry with the same pack, title, short
-  name and media. Keep the hidden `.publish-*.json` receipt with the pack.
-  When creation is unconfirmed or the remote pack has changed, check the
-  Telegram set before trying again. There is no automatic conflict merge.
+- Sync flags differences without replacing video projects. Signing out archives
+  imported Telegram projects in `telegram/drafts/<user-id>/`. Signing back in and
+  syncing restores them. Locally created projects remain on this computer.
+  Earlier releases may have created both a draft and a separate linked copy.
+  Open the linked row for updates. Projects are never merged by name.
+- If publishing stops, reopen the project marked **Resume upload**. Keep the original
+  account, title, short name, files and hidden `.publish-*.json` receipt.
+  Sticker Smith checks the existing set before retrying. If the pack changed
+  before the first verification and its contents cannot be confirmed, check
+  the link in Telegram before proceeding. After a cover interruption, use
+  **Review update** on the linked pack.
+- New fields are optional on existing version 4 manifests. Older builds with
+  strict readers may reject a project once the new fields have been saved.
+  Keep a backup before switching builds.
 - Imports keep originals and derived WebM files separately. **Repair media**
   retries failed conversions and saves the available bytes before fixing a
   mislabeled early-v4 file. Reimport an original if the managed file is gone.

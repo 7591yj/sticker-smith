@@ -91,6 +91,7 @@ export const fillEmptyEmojisSchema = z.object({
       z.object({
         stickerId: stickerIdSchema,
         emojis: telegramRequiredEmojiListSchema,
+        expectedSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
       }),
     )
     .min(1),
@@ -180,5 +181,6 @@ export const telegramTitleSchema = packRevisionSchema.extend({
   title: z.string().trim().min(1).max(64).nullable(),
 });
 export const updateTelegramPackSchema = z.object({
+  review: reviewReferenceSchema,
   packId: packIdSchema,
 });

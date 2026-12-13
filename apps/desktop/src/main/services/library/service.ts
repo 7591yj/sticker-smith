@@ -9,6 +9,7 @@ import type {
   ExportProfile,
   Trim,
   PackRevisionInput,
+  TelegramTitleInput,
   StickerPack,
   StickerPackDetails,
   StickerPackRecord,
@@ -105,20 +106,25 @@ export class LibraryService {
       record: StickerPackRecord,
       rootPath: string,
       changes: OutputChange[],
-    ) => Promise<void> | void,
-    historyAction?: Edit | UpdateSnapshot,
+    ) => Promise<void> | void | false,
+    historyAction?: Edit | UpdateSnapshot | "publication",
     guard?: DraftGuard,
   ) {
     return this.repo.withPackMutationLock(packId, async () => {
       const { record, rootPath } = await this.repo.readPackRecordById(packId);
       const revision = record.updatedAt;
       guard?.(revision);
+      if (record.publication && historyAction !== "publication")
+        throw Error(
+          "Resume the interrupted upload or unlock the draft before editing.",
+        );
       const previous =
-        typeof historyAction === "string"
+        typeof historyAction === "string" && historyAction !== "publication"
           ? { edit: historyAction, record: structuredClone(record) }
           : null;
       const changes: OutputChange[] = [];
-      await action(record, rootPath, changes);
+      if ((await action(record, rootPath, changes)) === false)
+        return hydratePackDetails(record, rootPath);
       guard?.(record.updatedAt);
       compactStickerOrders(record);
       await commitOutputs(changes, () =>
@@ -181,6 +187,24 @@ export class LibraryService {
     });
   }
 
+  noteTelegramChanges(packId: string, revision: string, changed: boolean) {
+    return this.repo.withPackMutationLock(packId, async () => {
+      const { record, rootPath } = await this.repo.readPackRecordById(packId);
+      if (!record.telegram || record.updatedAt !== revision) return;
+      record.telegram.remoteChanged = changed;
+      if (record.telegram.syncState === "syncing")
+        record.telegram.syncState = record.telegram.dirty ? "stale" : "idle";
+      await this.repo.writePackRecord(rootPath, record);
+      const history = this.history.get(packId);
+      if (history?.revision === revision) {
+        history.revision = record.updatedAt;
+        for (const entry of [...history.undo, ...history.redo])
+          if (entry.record.telegram)
+            entry.record.telegram.remoteChanged = changed;
+      }
+    });
+  }
+
   saveExportProfile(packId: string, profile: ExportProfile) {
     return this.mutatePackRecord(
       packId,
@@ -190,6 +214,69 @@ export class LibraryService {
       (snapshot) => {
         snapshot.exportProfile = profile;
       },
+    );
+  }
+
+  setTelegramTitle({ packId, revision, title }: TelegramTitleInput) {
+    return this.mutatePackRecord(
+      packId,
+      (record) => {
+        if (record.updatedAt !== revision)
+          throw Error("Project changed. Review it again.");
+        record.telegramTitle = title ?? undefined;
+        if (record.telegram) {
+          record.telegram.baselineTitle ??= record.telegram.title;
+          record.telegram.title = title ?? record.name;
+          markTelegramMirrorStale(record);
+        }
+      },
+      "title change",
+    );
+  }
+
+  savePublication(
+    details: StickerPackDetails,
+    publication: StickerPackRecord["publication"],
+  ) {
+    return this.mutatePackRecord(
+      details.pack.id,
+      (record) => {
+        if (record.updatedAt !== details.pack.updatedAt)
+          throw Error("Project changed. Review it again.");
+        record.publication = publication;
+        if (publication) record.telegramShortName = publication.shortName;
+      },
+      "publication",
+    );
+  }
+
+  // Commit a main-process review plan only if the source still matches the review.
+  saveReviewedProject(
+    details: StickerPackDetails,
+    downloads = new Map<string, string>(),
+  ) {
+    return this.mutatePackRecord(
+      details.pack.id,
+      (record, rootPath, changes) => {
+        const { pack } = details;
+        if (record.updatedAt !== pack.updatedAt)
+          throw Error("Project changed. Your edits were kept. Review again.");
+        record.telegram = pack.telegram;
+        record.telegramTitle = pack.telegramTitle;
+        record.publication = undefined;
+        record.telegramShortName = pack.telegram?.shortName;
+        record.iconStickerId = pack.iconStickerId;
+        record.stickers = details.stickers.map(({ absolutePath, ...item }) => {
+          const source = downloads.get(item.id);
+          if (source)
+            changes.push({
+              source,
+              target: path.join(rootPath, "webm", item.relativePath),
+            });
+          return item;
+        });
+      },
+      "publication",
     );
   }
 
@@ -376,15 +463,29 @@ export class LibraryService {
         const stickers = new Map(
           record.stickers.map((item) => [item.id, item]),
         );
-        for (const { stickerId, emojis } of assignments) {
+        let changed = false;
+        for (const { stickerId, emojis, expectedSha256 } of assignments) {
           const item = stickers.get(stickerId);
+          // Background picks can arrive after the creator has edited the gallery.
+          // Skip stale items under the pack lock. Manual review stays atomic.
+          if (
+            expectedSha256 &&
+            (item?.sha256 !== expectedSha256 ||
+              item.emojiList.length ||
+              (item.downloadState && item.downloadState !== "ready") ||
+              record.publication ||
+              record.telegram?.inFlight)
+          )
+            continue;
           if (!item || item.emojiList.length) {
             throw Error(
               "Stickers changed during review. Reopen review to refresh the list.",
             );
           }
           item.emojiList = [...emojis];
+          changed = true;
         }
+        if (!changed) return false;
         markTelegramMirrorStale(record);
       },
       "emoji edit",

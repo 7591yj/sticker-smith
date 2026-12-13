@@ -1,3 +1,4 @@
+import { coverIdentity } from "../pack/projectReview";
 import { hashEmojiList } from "@sticker-smith/shared";
 
 import type { LibraryService } from "../../library/service";
@@ -37,6 +38,7 @@ export class TelegramMirrorService {
       format: stickerSet.format,
       thumbnailPath: input.thumbnailPath,
       thumbnailStickerId: stickerSet.thumbnailStickerId,
+      baselineCover: coverIdentity(stickerSet),
       hasThumbnail: input.hasThumbnail,
       thumbnailExtension: input.thumbnailExtension,
       syncState: input.syncState ?? "idle",

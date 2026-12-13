@@ -1,103 +1,37 @@
-import Button from "@mui/material/Button";
-import Box from "@mui/material/Box";
-import Typography from "@mui/material/Typography";
+import { useRef, useState } from "react";
+import { Alert, Box, Button } from "@mui/material";
 import type { StickerPackDetails } from "@sticker-smith/shared";
-import { appTokens } from "../../../theme/appTokens";
 import { RenameDialog } from "../RenameDialog";
+import { useManualEmojiEdit } from "../emojiReview/manualEditing";
 import { StickerList } from "../StickerList";
-import { getPackPanelDerivedState } from "./packPanelDerivedState";
+import { TelegramPublishDialog } from "../TelegramPublishDialog";
 import { PackPanelHeader } from "./PackPanelHeader";
-import { PackPublishDialogController } from "./PackPublishDialogController";
+import { AddMedia } from "../ProjectLibrary";
 import type { PackPanelProps } from "./types";
 import type { PackPanelActions } from "./usePackPanelActions";
 
-export function EmptyPackPanel() {
-  return (
-    <Box
-      sx={{
-        flex: 1,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <Typography
-        variant="body2"
-        color="text.secondary"
-        sx={{ fontSize: appTokens.typography.fontSizes.bodyDefault }}
-      >
-        {appTokens.copy.emptyStates.noSelection}
-      </Typography>
-    </Box>
+export function PackPanelLoaded(
+  props: PackPanelProps & {
+    details: StickerPackDetails;
+    actions: PackPanelActions;
+    renaming: boolean;
+    setRenaming: (value: boolean) => void;
+  },
+) {
+  const { details, actions, converting } = props;
+  const { pack, stickers } = details;
+  const [wideInspector, setWideInspector] = useState(true);
+  const inspector = props.compactInspector?.open ?? wideInspector;
+  const setInspector = props.compactInspector?.onChange ?? setWideInspector;
+  const revealSticker = useRef<((id: string) => void) | null>(null);
+  const [review, setReview] = useState(
+    () => !!(pack.publication || pack.telegram?.inFlight),
   );
-}
-
-function PackSyncErrorBanner({ message }: { message: string }) {
-  return (
-    <Box
-      sx={{
-        px: appTokens.layout.spacing.panelPaddingX,
-        py: appTokens.layout.spacing.panelPaddingY,
-        borderBottom: 1,
-        borderColor: "divider",
-        bgcolor: appTokens.colors.status.failed.background,
-        color: appTokens.colors.status.failed.contrast,
-      }}
-    >
-      <Typography
-        variant="caption"
-        sx={{ fontSize: appTokens.typography.fontSizes.caption }}
-      >
-        {message}
-      </Typography>
-    </Box>
-  );
-}
-
-function getUnsupportedTelegramNotice(details: StickerPackDetails) {
-  const { pack } = details;
-  if (pack.source !== "telegram" || pack.telegram?.syncState !== "unsupported") {
-    return null;
-  }
-  const format = pack.telegram.format;
-  return `Telegram pack "${pack.name}" uses ${format} stickers, and only video sticker packs are supported currently.`;
-}
-
-type PackPanelLoadedProps = Pick<
-  PackPanelProps,
-  | "converting"
-  | "telegramConnected"
-  | "telegramPublishing"
-  | "telegramUpdating"
-  | "refreshDetails"
-  | "refreshPacks"
-  | "onPublishLocalPack"
-  | "onDownloadTelegramPackMedia"
-  | "onUpdateTelegramPack"
-> & {
-  details: StickerPackDetails;
-  actions: PackPanelActions;
-  renaming: boolean;
-  setRenaming: (open: boolean) => void;
-  publishDialogOpen: boolean;
-  setPublishDialogOpen: (open: boolean) => void;
-  publishSubmitting: boolean;
-  setPublishSubmitting: (submitting: boolean) => void;
-};
-
-export function PackPanelLoaded(props: PackPanelLoadedProps) {
-  const {
-    details,
-    actions,
-    converting,
-    telegramConnected,
-    telegramPublishing,
-    telegramUpdating,
-    onUpdateTelegramPack,
-    onDownloadTelegramPackMedia,
-  } = props;
-  const { pack } = details;
-  const retryIds = details.stickers
+  useManualEmojiEdit(pack.id, review || !!props.reviewRequested);
+  const locked =
+    !!pack.publication || props.telegramUpdating || props.telegramPublishing;
+  const unsupported = pack.telegram?.syncState === "unsupported";
+  const retryIds = stickers
     .filter(
       (item) =>
         !item.telegram &&
@@ -105,12 +39,8 @@ export function PackPanelLoaded(props: PackPanelLoadedProps) {
           (item.sourceRelativePath && item.downloadState === "missing")),
     )
     .map((item) => item.id);
-  const derived = getPackPanelDerivedState(
-    details,
-    telegramPublishing,
-    telegramUpdating,
-  );
-
+  const refresh = () =>
+    Promise.all([props.refreshDetails(pack.id), props.refreshPacks()]);
   return (
     <Box
       sx={{
@@ -121,88 +51,107 @@ export function PackPanelLoaded(props: PackPanelLoadedProps) {
       }}
     >
       <PackPanelHeader
-        pack={pack}
-        telegramConnected={telegramConnected}
-        telegramPublishing={telegramPublishing}
-        telegramUpdating={telegramUpdating}
-        telegramUnsupported={derived.telegramUnsupported}
-        unsupportedTelegramTooltip={derived.unsupportedTelegramTooltip}
-        primaryActionLabel={derived.primaryActionLabel}
-        telegramMirrorBusy={derived.telegramMirrorBusy}
-        hasPendingTelegramMedia={derived.hasPendingTelegramMedia}
-        telegramMediaBusy={derived.telegramMediaBusy}
-        telegramMediaActionLabel={derived.telegramMediaActionLabel}
-        stickers={derived.stickers}
+        {...props}
+        details={details}
+        inspector={inspector}
+        onToggleInspector={() => setInspector(!inspector)}
         onRename={() => props.setRenaming(true)}
-        onDelete={actions.handleDelete}
-        converting={converting}
-        stickerCount={derived.stickers.length}
-        onImportFiles={actions.handleImportFiles}
-        onImportDir={actions.handleImportDir}
-        onOpenStickers={actions.handleOpenStickers}
-        onChooseIcon={actions.handleChooseIcon}
-        onExportStickers={actions.handleExportStickers}
-        onPublish={() => props.setPublishDialogOpen(true)}
-        onUpdateTelegramPack={() =>
-          void onUpdateTelegramPack({ packId: pack.id }).catch(() => undefined)
-        }
-        onDownloadTelegramPackMedia={() =>
-          void onDownloadTelegramPackMedia({ packId: pack.id }).catch(
-            () => undefined,
-          )
-        }
+        onReview={() => setReview(true)}
+        onRefresh={refresh}
       />
-      {!converting && retryIds.length > 0 && (
-        <Button
-          onClick={() =>
-            void window.stickerSmith.conversion
-              .convert({ packId: pack.id, stickerIds: retryIds })
-              .then(() => props.refreshDetails(pack.id))
-          }
-        >
-          Repair media ({retryIds.length})
-        </Button>
+      {!converting && !locked && !!retryIds.length && (
+        <div className="pack-notice" role="status">
+          <span>Some local files need to be converted again.</span>
+          <Button
+            size="small"
+            onClick={() =>
+              void window.stickerSmith.conversion
+                .convert({ packId: pack.id, stickerIds: retryIds })
+                .then(refresh)
+            }
+          >
+            Repair media ({retryIds.length})
+          </Button>
+        </div>
       )}
-      {pack.telegram?.lastSyncError && !derived.telegramUnsupported ? (
-        <PackSyncErrorBanner message={pack.telegram.lastSyncError} />
-      ) : null}
-      <Box
-        sx={{
-          flex: 1,
-          minHeight: 0,
-          overflow: "hidden",
-          display: "flex",
-          flexDirection: "column",
-        }}
-      >
-        <StickerList
-          packId={pack.id}
-          revision={pack.updatedAt}
-          stickers={derived.stickers}
-          iconStickerId={pack.iconStickerId}
-          toolbarNotice={getUnsupportedTelegramNotice(details)}
-          refreshDetails={() => props.refreshDetails(pack.id)}
-          refreshPacks={props.refreshPacks}
-        />
-      </Box>
+      {pack.telegram?.lastSyncError && !unsupported && (
+        <Alert severity="warning">{pack.telegram.lastSyncError}</Alert>
+      )}
+      {unsupported ? (
+        <Alert severity="info">
+          Telegram pack "{pack.name}" uses {pack.telegram?.format} stickers, and
+          only video sticker packs are supported currently.
+          {props.activity}
+        </Alert>
+      ) : !stickers.length &&
+        !pack.telegram &&
+        !converting &&
+        !details.canUndo &&
+        !details.canRedo ? (
+        <div className="empty-sheet">
+          <h2>Add your first stickers</h2>
+          {props.activity}
+          <p>Select images, videos or GIFs. Your originals stay intact.</p>
+          <AddMedia
+            onFiles={actions.handleImportFiles}
+            onFolder={actions.handleImportDir}
+          />
+        </div>
+      ) : (
+        <Box
+          inert={locked}
+          sx={{
+            display: "flex",
+            flexDirection: "column",
+            flex: 1,
+            minHeight: 0,
+          }}
+        >
+          <StickerList
+            activity={props.activity}
+            revealSticker={revealSticker}
+            packId={pack.id}
+            inspector={inspector}
+            setInspector={setInspector}
+            linked={!!pack.telegram}
+            locked={locked}
+            canUndo={details.canUndo}
+            canRedo={details.canRedo}
+            undoLabel={details.undoLabel}
+            redoLabel={details.redoLabel}
+            revision={pack.updatedAt}
+            rootPath={pack.rootPath}
+            stickers={stickers}
+            iconStickerId={pack.iconStickerId}
+            refreshDetails={() => props.refreshDetails(pack.id)}
+            refreshPacks={props.refreshPacks}
+          />
+        </Box>
+      )}
       <RenameDialog
         open={props.renaming}
-        title={appTokens.copy.dialogs.renamePack}
+        title="Rename pack"
+        label="Pack name"
         initialValue={pack.name}
         onConfirm={actions.handleRename}
         onClose={() => props.setRenaming(false)}
       />
-      <PackPublishDialogController
-        details={details}
-        open={props.publishDialogOpen}
-        submitting={props.publishSubmitting}
-        telegramPublishing={telegramPublishing}
-        setOpen={props.setPublishDialogOpen}
-        setSubmitting={props.setPublishSubmitting}
-        refreshDetails={props.refreshDetails}
-        refreshPacks={props.refreshPacks}
-        onPublishLocalPack={props.onPublishLocalPack}
-      />
+      {(review || props.reviewRequested) && (
+        <TelegramPublishDialog
+          {...props}
+          details={details}
+          refresh={refresh}
+          onRevealSticker={
+            locked || unsupported
+              ? undefined
+              : (id) => revealSticker.current?.(id)
+          }
+          onClose={() => {
+            setReview(false);
+            props.onDismissReview?.();
+          }}
+        />
+      )}
     </Box>
   );
 }

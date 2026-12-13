@@ -8,6 +8,11 @@ import type {
 } from "./schema";
 import type {
   ConversionJobEvent,
+  TelegramReview,
+  ResolveReviewInput,
+  TelegramTitleInput,
+  PackRevisionInput,
+  ExportProfile,
   ConvertInput,
   DeleteStickerInput,
   DeleteManyStickersInput,
@@ -42,6 +47,7 @@ export type AutoFillResult = FillEmptyEmojisInput & {
 
 export interface StickerSmithApi {
   review?: import("./review").ReviewApi;
+  onMenuCommand: (listener: (shortcut: string) => void) => () => void;
   settings: {
     getConfig: () => Promise<LibraryConfig>;
   };
@@ -62,7 +68,10 @@ export interface StickerSmithApi {
     syncOwnedPacks: () => Promise<void>;
     getPacksWithPendingEdits: () => Promise<{ packId: string; name: string }[]>;
     downloadPackMedia: (input: { packId: string }) => Promise<void>;
+    unlockUnsentDraft: (input: PackRevisionInput) => Promise<void>;
     publishLocalPack: (input: PublishLocalPackInput) => Promise<void>;
+    review: (input: { packId: string }) => Promise<TelegramReview>;
+    resolveReview: (input: ResolveReviewInput) => Promise<StickerPackDetails>;
     updateTelegramPack: (input: UpdateTelegramPackInput) => Promise<void>;
     subscribe: (listener: (event: TelegramEvent) => void) => () => void;
   };
@@ -74,6 +83,11 @@ export interface StickerSmithApi {
     rename: (input: { packId: string; name: string }) => Promise<StickerPack>;
     delete: (input: { packId: string }) => Promise<void>;
     get: (packId: string) => Promise<StickerPackDetails>;
+    setTelegramTitle: (
+      input: TelegramTitleInput,
+    ) => Promise<StickerPackDetails>;
+    undo: (input: PackRevisionInput) => Promise<StickerPackDetails>;
+    redo: (input: PackRevisionInput) => Promise<StickerPackDetails>;
     setTelegramShortName: (
       input: SetPackTelegramShortNameInput,
     ) => Promise<StickerPack>;
@@ -95,10 +109,11 @@ export interface StickerSmithApi {
       directoryPath?: string;
     }) => Promise<ImportResult>;
     setEmojis: (input: SetStickerEmojisInput) => Promise<StickerPackDetails>;
+    suggestEmoji: (input: AutoFillInput) => Promise<AutoFillResult | null>;
     autoFill: (input: AutoFillInput) => Promise<AutoFillResult | null>;
     cancelAutoFill: (jobId: string) => Promise<void>;
     onAutoFillProgress: (listener: (jobId: string, completed: number) => void) => () => void;
-    personalize: (input: PersonalizeInput | null) => Promise<EmojiPredictions | null>;
+    personalize: (input: PersonalizeInput | null, scope?: "import") => Promise<EmojiPredictions | null>;
     fillEmptyEmojis: (input: FillEmptyEmojisInput) => Promise<StickerPackDetails>;
     undoEmojiFill: (input: FillEmptyEmojisInput) => Promise<StickerPackDetails>;
     setEmojisMany: (
@@ -114,12 +129,13 @@ export interface StickerSmithApi {
       packId: string;
       relativePath?: string;
     }) => Promise<void>;
-    exportFolder: (input: { packId: string }) => Promise<string | null>;
+    exportFolder: (input: {
+      packId: string;
+      profile?: ExportProfile;
+    }) => Promise<string | null>;
   };
   conversion: {
-    convert: (
-      input: ConvertInput,
-    ) => Promise<StickerPackDetails>;
+    convert: (input: ConvertInput) => Promise<StickerPackDetails>;
     subscribe: (listener: (event: ConversionJobEvent) => void) => () => void;
   };
 }

@@ -2,6 +2,10 @@
 import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { createTestLibrary, tags, mediaTest } from "./testLibrary";
+import {
+  loadReview,
+  resolveReview,
+} from "../src/main/services/telegram/pack/projectReview";
 import type { SettingsService } from "../src/main/services/settingsService";
 import { LibraryService } from "../src/main/services/library/service";
 import { ConverterService } from "../src/main/services/converter/service";
@@ -15,7 +19,10 @@ import {
 } from "../src/main/services/telegram/auth/service";
 import { TelegramSyncService } from "../src/main/services/telegram/sync/service";
 import { TelegramSecretsService } from "../src/main/services/telegram/secrets/service";
-import { publishLocalPack } from "../src/main/services/telegram/pack/publisher";
+import {
+  publishLocalPack,
+  unlockUnsentDraft,
+} from "../src/main/services/telegram/pack/publisher";
 import { updateTelegramPack } from "../src/main/services/telegram/pack/updater";
 import { assertRemoteBaseline } from "../src/main/services/telegram/pack/updateStickers";
 import { getStickerStatus } from "../src/renderer/components/stickerList/stickerStatus";
@@ -190,21 +197,33 @@ mediaTest(
     vi.spyOn(client, "getStickerSet")
       .mockResolvedValueOnce(remoteSet(["1", "2", "3"]))
       .mockImplementation(async () => remote);
-    await expect(updateTelegramPack(mutations, { packId })).rejects.toThrow(
-      /changed/,
-    );
+    await expect(
+      updateTelegramPack(mutations, {
+        packId,
+        review: (await loadReview(mutations, packId)).review,
+      }),
+    ).rejects.toThrow(/changed/);
     expect(rename).not.toHaveBeenCalled();
     expect(remove).not.toHaveBeenCalled();
-    await expect(updateTelegramPack(mutations, { packId })).rejects.toThrow(
-      /lost response/,
-    );
+    await expect(
+      updateTelegramPack(mutations, {
+        packId,
+        review: (await loadReview(mutations, packId)).review,
+      }),
+    ).rejects.toThrow(/lost response/);
     expect((await library.getPack(packId)).pack.telegram?.dirty).toBe(true);
     expect(remove).toHaveBeenCalledWith({
       stickerSetId: "91",
       fileId: "remote-2",
     });
-    await updateTelegramPack(mutations, { packId });
-    await updateTelegramPack(mutations, { packId });
+    await updateTelegramPack(mutations, {
+      packId,
+      review: (await loadReview(mutations, packId)).review,
+    });
+    await updateTelegramPack(mutations, {
+      packId,
+      review: (await loadReview(mutations, packId)).review,
+    });
     expect(remove).toHaveBeenCalledTimes(1);
     expect(rename).toHaveBeenCalledTimes(1);
     expect(await library.getTelegramPacksWithPendingEdits()).toEqual([]);
@@ -243,13 +262,19 @@ mediaTest(
       .mockImplementationOnce(async () => {
         remote = remoteSet(["1", "2", "3"]);
       });
-    await expect(updateTelegramPack(mutations, { packId })).rejects.toThrow(
-      /interrupted/,
-    );
+    await expect(
+      updateTelegramPack(mutations, {
+        packId,
+        review: (await loadReview(mutations, packId)).review,
+      }),
+    ).rejects.toThrow(/interrupted/);
     expect(
       (await library.getPack(packId)).stickers[1]?.telegram?.stickerId,
     ).toBe("2");
-    await updateTelegramPack(mutations, { packId });
+    await updateTelegramPack(mutations, {
+      packId,
+      review: (await loadReview(mutations, packId)).review,
+    });
     expect(add).toHaveBeenCalledTimes(3);
     expect((await library.getPack(packId)).stickers).toHaveLength(3);
     expect(await library.getTelegramPacksWithPendingEdits()).toEqual([]);
@@ -286,4 +311,335 @@ it("creates the full set in one request and rejects an unconfirmed result", asyn
   invoke.mockResolvedValueOnce({ id: "" });
   await expect(service.createNewStickerSet(input)).rejects.toThrow(/confirm/);
   await expect(service.getOwnedStickerSets()).rejects.toThrow(/inventory/);
+});
+
+mediaTest(
+  "reviews phone edits on a second revision and updates the original link without adding another set",
+  async () => {
+    const { settings, library, generate } = await createTestLibrary();
+    const file = generate("ready.webm", "-t", "0.25", "-c:v", "libvpx-vp9");
+    const { id: packId } = await library.createPack({ name: "My originals" });
+    const { imported } = await library.importFiles(packId, [file, file]);
+    const stickerIds = imported.map((s) => s.id);
+    await new ConverterService(library).convert({ packId, stickerIds });
+    await library.setManyStickerEmojis({ packId, stickerIds, emojis: tags });
+    const { mutations, client, syncService } = fakeSession(settings, library);
+    const remote = remoteSet();
+    const create = vi
+      .spyOn(client, "createNewStickerSet")
+      .mockResolvedValue("91");
+    vi.spyOn(client, "checkStickerSetName").mockResolvedValue();
+    vi.spyOn(client, "getStickerSet").mockImplementation(async () =>
+      structuredClone(remote),
+    );
+    vi.spyOn(client, "getOwnedStickerSets").mockImplementation(async () => [
+      structuredClone(remote),
+    ]);
+    const change = vi
+      .spyOn(client, "setStickerEmojis")
+      .mockImplementation(async ({ fileId, emojis }) => {
+        remote.stickers.find((s) => s.fileId === fileId)!.emojiList = emojis;
+      });
+    await publishLocalPack(mutations, {
+      packId,
+      title: "Sample",
+      shortName: remote.shortName,
+    });
+    await library.setManyStickerEmojis({ packId, stickerIds, emojis: ["⭐"] });
+    remote.stickers[0]!.emojiList = ["🐈"];
+    const mixed = await loadReview(mutations, packId);
+    expect(
+      mixed.review.rows.filter((row) => row.key.startsWith("item:")),
+    ).toMatchObject([
+      { key: "item:1", changed: true, conflict: true },
+      { key: "item:2", changed: true, conflict: false },
+    ]);
+    expect(change).not.toHaveBeenCalled();
+    remote.stickers[1]!.emojiList = ["🌈"];
+    await syncService.syncOwnedPacks();
+    expect(await library.listPacks()).toHaveLength(1);
+    const { review } = await loadReview(mutations, packId);
+    expect(review.rows.filter((r) => r.conflict)).toHaveLength(2);
+    const choices = { "item:1": "telegram", "item:2": "project" } as const;
+    await expect(
+      resolveReview(mutations, {
+        packId,
+        ...review,
+        choices: { "item:1": "project" },
+      }),
+    ).rejects.toThrow(/each conflict/);
+    const draft = await resolveReview(mutations, {
+      packId,
+      ...review,
+      choices,
+    });
+    expect(change).not.toHaveBeenCalled();
+    expect(draft.pack.name).toBe("My originals");
+    expect(draft.pack.telegramTitle).toBe("Sample");
+    expect(draft.stickers.map((s) => s.emojiList)).toEqual([["🐈"], ["⭐"]]);
+    const approved = await loadReview(mutations, packId);
+    remote.title = "Changed again";
+    await expect(
+      updateTelegramPack(mutations, { packId, review: approved.review }),
+    ).rejects.toThrow(/changed/);
+    expect(change).not.toHaveBeenCalled();
+    remote.title = "Sample";
+    const fresh = await loadReview(mutations, packId);
+    await updateTelegramPack(mutations, { packId, review: fresh.review });
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(remote.stickers.map((s) => s.emojiList)).toEqual([["🐈"], ["⭐"]]);
+    const saved = await new LibraryService(settings).getPack(packId);
+    expect(saved.pack.telegram).toMatchObject({
+      stickerSetId: "91",
+      shortName: "sample_pack",
+      dirty: false,
+    });
+    expect(saved.stickers.map((s) => s.sourceRelativePath)).toEqual(
+      imported.map((s) => s.sourceRelativePath),
+    );
+  },
+  30000,
+);
+
+mediaTest(
+  "recovers a lost creation response after restart by checking the owned link first",
+  async () => {
+    const { library, settings, generate } = await createTestLibrary();
+    const { id: packId } = await library.createPack({ name: "Sample" });
+    const file = generate("ready.webm", "-t", "0.25", "-c:v", "libvpx-vp9");
+    const { imported } = await library.importFiles(packId, [file]);
+    const stickerIds = imported.map((s) => s.id);
+    await new ConverterService(library).convert({ packId, stickerIds });
+    await library.setManyStickerEmojis({ packId, stickerIds, emojis: tags });
+    const { mutations, client } = fakeSession(settings, library);
+    const input = { packId, title: "Sample", shortName: "sample_pack" };
+    vi.spyOn(client, "checkStickerSetName").mockResolvedValue();
+    vi.spyOn(client, "createNewStickerSet").mockRejectedValue(Error("timeout"));
+    await expect(publishLocalPack(mutations, input)).rejects.toThrow(
+      /not confirmed/,
+    );
+    const reopened = new LibraryService(settings);
+    expect((await reopened.getPack(packId)).pack.publication?.shortName).toBe(
+      input.shortName,
+    );
+    const retry = fakeSession(settings, reopened);
+    const remote = remoteSet(["1"]);
+    vi.spyOn(retry.client, "getOwnedStickerSets").mockResolvedValue([remote]);
+    vi.spyOn(retry.client, "getStickerSet").mockResolvedValue(remote);
+    const create = vi.spyOn(retry.client, "createNewStickerSet");
+    const download = vi.spyOn(retry.client, "downloadFile");
+    const media = {
+      fileId: "remote-1",
+      fileUniqueId: "1",
+      numericFileId: 1,
+      localPath: file,
+      isDownloaded: true,
+      size: 1,
+      downloadedSize: 1,
+    };
+    download.mockResolvedValueOnce({
+      ...media,
+      localPath: generate("other.webm", "-t", "0.5", "-c:v", "libvpx-vp9"),
+    });
+    await retry.syncService.syncOwnedPacks();
+    await expect(publishLocalPack(retry.mutations, input)).rejects.toThrow(
+      /media/i,
+    );
+    expect((await reopened.getPack(packId)).pack.telegram).toBeUndefined();
+    expect((await reopened.getPack(packId)).pack.publication).toBeDefined();
+    download.mockResolvedValue(media);
+    await publishLocalPack(retry.mutations, input);
+    expect(download).toHaveBeenCalledTimes(2);
+    expect(create).not.toHaveBeenCalled();
+    expect(await reopened.listPacks()).toHaveLength(1);
+    expect((await reopened.getPack(packId)).pack.telegram?.stickerSetId).toBe(
+      "91",
+    );
+  },
+  30000,
+);
+
+mediaTest(
+  "recognizes an accepted sticker after a dropped add response and avoids uploading it twice",
+  async () => {
+    const { library, settings, generate } = await createTestLibrary();
+    const file = generate("add.webm", "-t", "0.4", "-c:v", "libvpx-vp9");
+    const { client, mirrorService, mutations } = fakeSession(settings, library);
+    let remote = remoteSet(["1"]);
+    const { record } = await mirrorService.upsertStickerSet({
+      stickerSet: remote,
+      thumbnailPath: null,
+    });
+    const packId = record.id;
+    await library.writeTelegramStickerFile({
+      packId,
+      stickerId: record.stickers[0]!.id,
+      sourceFilePath: file,
+    });
+    const { imported } = await library.importFiles(packId, [file]);
+    const stickerIds = imported.map((s) => s.id);
+    await new ConverterService(library).convert({ packId, stickerIds });
+    await library.setManyStickerEmojis({ packId, stickerIds, emojis: tags });
+    vi.spyOn(client, "getStickerSet").mockImplementation(async () =>
+      structuredClone(remote),
+    );
+    const add = vi
+      .spyOn(client, "addStickerToSet")
+      .mockImplementation(async () => {
+        remote = remoteSet(["1", "2"]);
+        throw Error("Lost add response");
+      });
+    await expect(
+      updateTelegramPack(mutations, {
+        packId,
+        review: (await loadReview(mutations, packId)).review,
+      }),
+    ).rejects.toThrow("Lost add response");
+    expect(add).toHaveBeenCalledTimes(1);
+    const reopened = new LibraryService(settings);
+    const retry = fakeSession(settings, reopened);
+    vi.spyOn(retry.client, "getStickerSet").mockResolvedValue(remote);
+    vi.spyOn(retry.client, "downloadFile").mockResolvedValue({
+      fileId: "remote-2",
+      fileUniqueId: "2",
+      numericFileId: 1,
+      localPath: file,
+      isDownloaded: true,
+      size: 1,
+      downloadedSize: 1,
+    });
+    const secondAdd = vi.spyOn(retry.client, "addStickerToSet");
+    const phoneFile = generate("phone.webm", "-t", "0.2", "-c:v", "libvpx-vp9");
+    const withPhoneEdit = remoteSet(["1", "3", "2"]);
+    vi.mocked(retry.client.getStickerSet).mockResolvedValueOnce(withPhoneEdit);
+    vi.mocked(retry.client.downloadFile).mockResolvedValueOnce({
+      fileId: "remote-3",
+      fileUniqueId: "3",
+      numericFileId: 3,
+      localPath: phoneFile,
+      isDownloaded: true,
+      size: 1,
+      downloadedSize: 1,
+    });
+    const combined = await loadReview(retry.mutations, packId);
+    expect(
+      combined.review.rows.filter((row) => row.conflict).map((row) => row.key),
+    ).toEqual(["new:3"]);
+    expect(combined.details.stickers[1]?.telegram?.stickerId).toBe("2");
+    const { review } = await loadReview(retry.mutations, packId);
+    expect(review.rows.every((row) => !row.conflict)).toBe(true);
+    await updateTelegramPack(retry.mutations, { packId, review });
+    expect(secondAdd).not.toHaveBeenCalled();
+    const done = await reopened.getPack(packId);
+    expect(done.stickers[1]?.telegram?.stickerId).toBe("2");
+    expect(done.stickers[1]?.sourceRelativePath).toBe(
+      imported[0]?.sourceRelativePath,
+    );
+    expect(done.pack.telegram?.inFlight).toBeUndefined();
+  },
+  30000,
+);
+
+mediaTest(
+  "brings a phone addition, removal and reorder into the draft without sending a write",
+  async () => {
+    const { library, settings, generate } = await createTestLibrary();
+    const file = generate("phone.webm", "-t", "0.25", "-c:v", "libvpx-vp9");
+    const { client, mirrorService, mutations } = fakeSession(settings, library);
+    const { record } = await mirrorService.upsertStickerSet({
+      stickerSet: remoteSet(["1", "2", "3"]),
+      thumbnailPath: null,
+    });
+    const packId = record.id;
+    for (const item of record.stickers)
+      await library.writeTelegramStickerFile({
+        packId,
+        stickerId: item.id,
+        sourceFilePath: file,
+      });
+    const remote = remoteSet(["3", "4", "1"]);
+    vi.spyOn(client, "getStickerSet").mockResolvedValue(remote);
+    vi.spyOn(client, "downloadFile").mockResolvedValue({
+      fileId: "remote-4",
+      fileUniqueId: "4",
+      numericFileId: 1,
+      localPath: file,
+      isDownloaded: true,
+      size: 1,
+      downloadedSize: 1,
+    });
+    const remove = vi.spyOn(client, "removeStickerFromSet");
+    const { review } = await loadReview(mutations, packId);
+    const choices = {
+      "item:2": "telegram",
+      "new:4": "telegram",
+      order: "telegram",
+    } as const;
+    const merged = await resolveReview(mutations, {
+      ...review,
+      packId,
+      choices,
+    });
+    expect(merged.stickers.map((s) => s.telegram?.stickerId)).toEqual([
+      "3",
+      "4",
+      "1",
+    ]);
+    expect(
+      (await loadReview(mutations, packId)).review.rows.filter(
+        (row) => row.changed,
+      ),
+    ).toEqual([]);
+    await updateTelegramPack(mutations, {
+      packId,
+      review: (await loadReview(mutations, packId)).review,
+    });
+    expect(remove).not.toHaveBeenCalled();
+  },
+  30000,
+);
+
+it("unlocks an interrupted first upload only after confirming the link is unused", async () => {
+  const { library, settings } = await createTestLibrary();
+  const { id: packId } = await library.createPack({ name: "Sample" });
+  const { mutations, client } = fakeSession(settings, library);
+  const pending = {
+    accountId: 42,
+    title: "Sample",
+    shortName: "sample_pack",
+    signature: "original",
+  };
+  const saved = await library.savePublication(
+    await library.getPack(packId),
+    pending,
+  );
+  const input = { packId, revision: saved.pack.updatedAt };
+  const reopened = new LibraryService(settings);
+  await expect(
+    reopened.renamePack({ packId, name: "Changed" }),
+  ).rejects.toThrow(/unlock/);
+  await expect(reopened.deletePack({ packId })).rejects.toThrow(/unlock/);
+  expect((await reopened.getPack(packId)).pack.updatedAt).toBe(input.revision);
+  vi.spyOn(client, "getOwnedStickerSets")
+    .mockResolvedValueOnce([remoteSet()])
+    .mockResolvedValue([]);
+  const available = vi
+    .spyOn(client, "checkStickerSetName")
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValue();
+  const create = vi.spyOn(client, "createNewStickerSet");
+  await expect(unlockUnsentDraft(mutations, input)).rejects.toThrow(
+    /already has/,
+  );
+  expect(available).not.toHaveBeenCalled();
+  await expect(unlockUnsentDraft(mutations, input)).rejects.toThrow(/offline/);
+  expect((await library.getPack(packId)).pack.publication).toEqual(pending);
+  await unlockUnsentDraft(mutations, input);
+  expect((await library.getPack(packId)).pack.publication).toBeUndefined();
+  await reopened.renamePack({ packId, name: "Changed" });
+  expect(create).not.toHaveBeenCalled();
+  await expect(unlockUnsentDraft(mutations, input)).rejects.toThrow(
+    /status changed/,
+  );
 });

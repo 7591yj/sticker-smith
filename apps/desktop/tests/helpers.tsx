@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { vi } from "vitest";
-import type { StickerPack, TelegramEvent, TelegramPackSummary } from "@sticker-smith/shared";
+import type { StickerItem, StickerPack, TelegramEvent, TelegramPackSummary } from "@sticker-smith/shared";
 import { App } from "../src/renderer/App";
 
 export function createConnectedTelegramState() {
@@ -77,7 +77,7 @@ export function createTelegramMetadata(
     shortName: "telegram_pack",
     title: "Telegram Pack",
     format: "video",
-    syncState: "synced",
+    syncState: "idle",
     lastSyncedAt: "2026-03-12T00:00:00.000Z",
     lastSyncError: null,
     publishedFromLocalPackId: null,
@@ -116,7 +116,7 @@ export function installStickerSmithMock({
   subscribe?: (nextListener: (event: TelegramEvent) => void) => () => undefined;
   syncOwnedPacks: ReturnType<typeof vi.fn>;
   list?: () => Promise<PackLike[]>;
-  get?: (packId: string) => Promise<{ pack: PackLike | undefined; stickers: never[] }>;
+  get?: (packId: string) => Promise<{ pack: PackLike | undefined; stickers: StickerItem[] }>;
 }) {
   Object.assign(window, {
     stickerSmith: {

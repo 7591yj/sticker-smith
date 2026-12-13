@@ -34,7 +34,9 @@ export function isDraft(sticker: StickerItem) {
 }
 
 function getBaselineEmojiHash(sticker: StickerItem) {
-  return sticker.telegram?.baselineEmojiHash ?? hashEmojiList(sticker.emojiList);
+  return (
+    sticker.telegram?.baselineEmojiHash ?? hashEmojiList(sticker.emojiList)
+  );
 }
 
 function isModified(sticker: StickerItem) {
@@ -52,5 +54,19 @@ function isSynced(sticker: StickerItem) {
     sticker.sha256 === sticker.telegram.baselineStickerHash &&
     hashEmojiList(sticker.emojiList) === getBaselineEmojiHash(sticker) &&
     sticker.order === sticker.telegram.position
+  );
+}
+
+export function outputLimit(cover: boolean) {
+  return (cover ? 32 : 256) * 1024;
+}
+
+export function isOversized(
+  sticker: StickerItem,
+  iconStickerId: string | null,
+) {
+  return (
+    sticker.sizeBytes >
+    outputLimit(sticker.id === iconStickerId && !sticker.telegram)
   );
 }

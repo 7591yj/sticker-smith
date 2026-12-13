@@ -35,14 +35,38 @@ function usePackListSelection(): PackListSelection {
   const [packs, setPacks] = useState<PackListState>([]);
   const [selectedPackId, setSelectedPackId] = useState<string | null>(null);
 
+  const restored = useRef(false);
+  useEffect(() => {
+    if (!selectedPackId) return;
+    try {
+      localStorage.setItem("lastPackId", selectedPackId);
+    } catch {
+      // Selection remains available for this window.
+    }
+  }, [selectedPackId]);
+
   const refreshPacks = useCallback(async () => {
     const next = await window.stickerSmith.packs.list();
     setPacks(next);
-    setSelectedPackId((current) =>
-      current && next.some((pack) => pack.id === current)
-        ? current
-        : next[0]?.id ?? null,
-    );
+    let previous: string | null = null;
+    if (!restored.current && next.length) {
+      restored.current = true;
+      try {
+        previous = localStorage.getItem("lastPackId");
+      } catch {
+        // A new session can start without a previous selection.
+      }
+    }
+    setSelectedPackId((current) => {
+      if (current)
+        return next.some((pack) => pack.id === current) ? current : null;
+      return (
+        next.find(
+          (pack) =>
+            pack.id === previous && pack.telegram?.syncState !== "unsupported",
+        )?.id ?? null
+      );
+    });
     return next;
   }, []);
 

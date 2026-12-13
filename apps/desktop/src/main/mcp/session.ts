@@ -205,7 +205,7 @@ export class ReviewSession {
     const plan: Plan = {
       planId: randomUUID(),
       packId: grant.packId,
-      title: details.pack.name,
+      title: details.pack.telegramTitle ?? details.pack.name,
       shortName,
       expiresAt: Date.now() + 15 * 60_000,
       status: "pending",

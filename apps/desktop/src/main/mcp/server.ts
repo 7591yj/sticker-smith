@@ -415,7 +415,7 @@ export function createDraftServer(
     if (!target.success)
       throw new ToolError("Provide a valid Telegram shortName.");
     if (
-      pack.source === "telegram" &&
+      pack.telegram &&
       (pack.telegram?.format !== "video" ||
         target.data !== pack.telegram.shortName)
     )
@@ -428,7 +428,10 @@ export function createDraftServer(
         "Check emoji for sticker IDs " + missing.map((s) => s.id).join(", "),
       );
     try {
-      await validateTelegramPackStickers(details, pack.name);
+      await validateTelegramPackStickers(
+        details,
+        pack.telegramTitle ?? pack.name,
+      );
     } catch {
       throw new ToolError(
         "Check title, sticker count, cover and media in Sticker Smith.",

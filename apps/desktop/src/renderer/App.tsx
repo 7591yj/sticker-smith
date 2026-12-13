@@ -1,122 +1,67 @@
-import { useCallback, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useState } from "react";
 import Box from "@mui/material/Box";
 import CssBaseline from "@mui/material/CssBaseline";
 import { ThemeProvider } from "@mui/material/styles";
 import { ConversionFailureDialog } from "./components/ConversionFailureDialog";
-import { ConversionStatus } from "./components/ConversionStatus";
+import { importStatus } from "./components/ImportStatus";
+import { SidebarControls } from "./components/packPanel/PackPanelHeader";
 import { PackPanel } from "./components/PackPanel";
-import { Sidebar } from "./components/Sidebar";
+import { useLibraryModel } from "./components/library/useLibraryModel";
+import { EmojiSettingsCommand } from "./components/emojiReview/EmojiSettings";
+import { CommandCenter } from "./components/CommandCenter";
+import { LibraryView, NewPack } from "./components/ProjectLibrary";
 import { SyncWarningDialog } from "./components/SyncWarningDialog";
 import { TelegramErrorDialog } from "./components/TelegramErrorDialog";
 import { useDesktopAppState } from "./hooks/useDesktopAppState";
 import { appTheme } from "./theme";
-import { appTokens } from "../theme/appTokens";
-
-const sidebarResize = {
-  minWidth: 200,
-  maxWidth: 460,
-} as const;
-
-function clampSidebarWidth(width: number) {
-  return Math.min(
-    Math.max(width, sidebarResize.minWidth),
-    sidebarResize.maxWidth,
-  );
-}
+import { LibraryMenus } from "./components/library/LibraryMenus";
+import { LibraryDialogs } from "./components/library/LibraryDialogs";
+import "./workspace.css";
 
 type DesktopAppState = ReturnType<typeof useDesktopAppState>;
+function useLibrary(
+  appState: DesktopAppState,
+  onSyncTelegramPacks: () => Promise<unknown>,
+) {
+  const [reviewId, setReviewId] = useState<string | null>(null);
+  const props = {
+    onReviewPack: setReviewId,
+    refreshDetails: appState.refreshDetails,
+    packs: appState.packs,
+    telegramState: appState.telegramState,
+    telegramSyncInProgress: appState.telegramSyncInProgress,
+    telegramSyncRecommended: appState.telegramSyncRecommended,
+    selectedPackId: appState.selectedPackId,
 
-function useResizableSidebarWidth() {
-  const [sidebarWidth, setSidebarWidth] = useState<number>(
-    appTokens.layout.sidebarWidth,
-  );
-
-  const handleSidebarResizeStart = useCallback(
-    (event: ReactMouseEvent<HTMLDivElement>) => {
-      event.preventDefault();
-      const startX = event.clientX;
-      const startWidth = sidebarWidth;
-
-      const handleMouseMove = (moveEvent: MouseEvent) => {
-        setSidebarWidth(
-          clampSidebarWidth(startWidth + moveEvent.clientX - startX),
-        );
-      };
-
-      const handleMouseUp = () => {
-        window.removeEventListener("mousemove", handleMouseMove);
-        window.removeEventListener("mouseup", handleMouseUp);
-      };
-
-      window.addEventListener("mousemove", handleMouseMove);
-      window.addEventListener("mouseup", handleMouseUp);
+    onSubmitTelegramTdlibParameters: appState.submitTelegramTdlibParameters,
+    onSubmitTelegramPhoneNumber: appState.submitTelegramPhoneNumber,
+    onSubmitTelegramCode: appState.submitTelegramCode,
+    onSubmitTelegramPassword: appState.submitTelegramPassword,
+    onLogoutTelegram: appState.logoutTelegram,
+    onResetTelegram: appState.resetTelegram,
+    onSyncTelegramPacks: onSyncTelegramPacks,
+    refreshPacks: appState.refreshPacks,
+    setSelectedPackId: (id: string | null) => {
+      setReviewId(null);
+      appState.setSelectedPackId(id);
     },
-    [sidebarWidth],
+  };
+  const model = useLibraryModel(props);
+  const activity = importStatus(
+    appState.conversionEvents[0],
+    model.importEmoji,
+    appState.selectedPackId,
   );
-
-  return { handleSidebarResizeStart, sidebarWidth };
+  return { props, model, reviewId, setReviewId, activity };
 }
 
-function ResizeHandle({
-  onResizeStart,
-}: {
-  onResizeStart: (event: ReactMouseEvent<HTMLDivElement>) => void;
-}) {
-  return (
-    <Box
-      role="separator"
-      aria-orientation="vertical"
-      aria-label="Resize sidebar"
-      onMouseDown={onResizeStart}
-      sx={{
-        width: 4,
-        ml: "-2px",
-        mr: "-2px",
-        flexShrink: 0,
-        cursor: "col-resize",
-        bgcolor: "transparent",
-        zIndex: 2,
-        WebkitAppRegion: "no-drag",
-        "&:hover": {
-          bgcolor: "action.hover",
-        },
-      }}
-    />
-  );
-}
-
-function AppSidebar({
+function MainPanel({
   appState,
-  width,
-  onSyncTelegramPacks,
+  library,
 }: {
   appState: DesktopAppState;
-  width: number;
-  onSyncTelegramPacks: () => Promise<unknown>;
+  library: ReturnType<typeof useLibrary>;
 }) {
-  return (
-    <Sidebar
-      packs={appState.packs}
-      telegramState={appState.telegramState}
-      telegramSyncInProgress={appState.telegramSyncInProgress}
-      telegramSyncRecommended={appState.telegramSyncRecommended}
-      selectedPackId={appState.selectedPackId}
-      width={width}
-      onSelect={appState.setSelectedPackId}
-      onSubmitTelegramTdlibParameters={appState.submitTelegramTdlibParameters}
-      onSubmitTelegramPhoneNumber={appState.submitTelegramPhoneNumber}
-      onSubmitTelegramCode={appState.submitTelegramCode}
-      onSubmitTelegramPassword={appState.submitTelegramPassword}
-      onLogoutTelegram={appState.logoutTelegram}
-      onResetTelegram={appState.resetTelegram}
-      onSyncTelegramPacks={onSyncTelegramPacks}
-      refreshPacks={appState.refreshPacks}
-      setSelectedPackId={appState.setSelectedPackId}
-    />
-  );
-}
-
-function MainPanel({ appState }: { appState: DesktopAppState }) {
   const { details } = appState;
 
   return (
@@ -129,6 +74,37 @@ function MainPanel({ appState }: { appState: DesktopAppState }) {
       }}
     >
       <PackPanel
+        key={details?.pack.id ?? "welcome"}
+        activity={library.activity}
+        onImported={library.model.importEmoji.enqueue}
+        compactInspector={library.model.compactInspector}
+        packAlerts={appState.packs
+          .filter(
+            ({ publication, telegram }) =>
+              publication || telegram?.inFlight || telegram?.remoteChanged,
+          )
+          .map(({ id, name, publication, telegram }) => ({
+            id,
+            name,
+            action:
+              publication || telegram?.inFlight
+                ? "Resume upload"
+                : "Review phone edits",
+            disabled: telegram?.syncState === "syncing",
+            open: () => {
+              library.model.setQuery("");
+              library.props.setSelectedPackId(id);
+              library.props.onReviewPack(id);
+            },
+          }))}
+        onShowSidebar={
+          library.model.sidebarVisible
+            ? undefined
+            : () => library.model.setSidebarVisible(true)
+        }
+        reviewRequested={!!details && details.pack.id === library.reviewId}
+        onDismissReview={() => library.setReviewId(null)}
+        onConnect={() => library.model.setTelegramDialogOpen(true)}
         details={details}
         converting={appState.converting}
         telegramConnected={appState.telegramConnected}
@@ -150,10 +126,6 @@ function MainPanel({ appState }: { appState: DesktopAppState }) {
         onDownloadTelegramPackMedia={appState.downloadTelegramPackMedia}
         onUpdateTelegramPack={appState.updateTelegramPack}
       />
-      <ConversionStatus
-        events={appState.conversionEvents}
-        converting={appState.converting}
-      />
     </Box>
   );
 }
@@ -163,7 +135,10 @@ function isPackActionInProgress(
   source: "local" | "telegram",
   packIds: readonly string[],
 ) {
-  return details?.pack.source === source ? packIds.includes(details.pack.id) : false;
+  return details &&
+    (source === "local" ? !details.pack.telegram : !!details.pack.telegram)
+    ? packIds.includes(details.pack.id)
+    : false;
 }
 
 function AppDialogs({
@@ -225,13 +200,14 @@ function AppTelegramErrorDialog({ appState }: { appState: DesktopAppState }) {
 
 export function App() {
   const appState = useDesktopAppState();
-  const { handleSidebarResizeStart, sidebarWidth } = useResizableSidebarWidth();
+
   const [syncWarning, setSyncWarning] = useState<{
     packs: { packId: string; name: string }[];
   } | null>(null);
 
   const handleSyncTelegramPacks = useCallback(async () => {
-    const pending = await window.stickerSmith.telegram.getPacksWithPendingEdits();
+    const pending =
+      await window.stickerSmith.telegram.getPacksWithPendingEdits();
     if (pending.length > 0) {
       setSyncWarning({ packs: pending });
       return;
@@ -248,6 +224,7 @@ export function App() {
     setSyncWarning(null);
   }, []);
 
+  const library = useLibrary(appState, handleSyncTelegramPacks);
   return (
     <ThemeProvider theme={appTheme}>
       <CssBaseline />
@@ -255,18 +232,38 @@ export function App() {
         sx={{
           display: "flex",
           height: "100vh",
+          flexDirection: "column",
           overflow: "hidden",
           bgcolor: "background.default",
         }}
       >
-        <AppSidebar
-          appState={appState}
-          width={sidebarWidth}
-          onSyncTelegramPacks={handleSyncTelegramPacks}
-        />
-        <ResizeHandle onResizeStart={handleSidebarResizeStart} />
-        <MainPanel appState={appState} />
+        <CommandCenter>
+          <EmojiSettingsCommand />
+          <div className="workspace">
+            <LibraryView {...library} />
+            <div className="work-area">
+              {appState.selectedPackId ? (
+                <MainPanel appState={appState} library={library} />
+              ) : (
+                <>
+                  <header className="topbar">
+                    {!library.model.sidebarVisible && (
+                      <SidebarControls
+                        onShow={() => library.model.setSidebarVisible(true)}
+                      />
+                    )}
+                    <strong>Sticker Smith</strong>
+                    {library.activity}
+                  </header>
+                  <NewPack {...library} />
+                </>
+              )}
+            </div>
+          </div>
+        </CommandCenter>
       </Box>
+      <LibraryMenus {...library} />
+      <LibraryDialogs {...library} />
       <AppDialogs
         appState={appState}
         syncWarning={syncWarning}

@@ -308,6 +308,62 @@ mediaTest(
 );
 
 mediaTest(
+  "updates a published local project at its existing link with its reviewed Telegram title",
+  async () => {
+    const f = await ready();
+    f.connect();
+    const first = await f.prepare();
+    const creation = await f.session.inspect(first);
+    await f.session.approve(first, creation.reviewId);
+
+    const { pack } = await f.library.getPack(f.packId);
+    expect(pack.source).toBe("local");
+    expect(pack.telegram?.stickerSetId).toBe("91");
+    const title = "Public title";
+    const edited = await f.library.setTelegramTitle({
+      packId: f.packId,
+      revision: pack.updatedAt,
+      title,
+    });
+    await expect(
+      f.call("prepare_release", {
+        packId: f.packId,
+        revision: edited.pack.updatedAt,
+        requestId: "wrong-link",
+        shortName: "another_set",
+      }),
+    ).rejects.toThrow(/existing video set/);
+
+    const update = await f.prepare("title-change");
+    expect(
+      f.session.state().plans.find((p) => p.planId === update)?.title,
+    ).toBe(title);
+    const view = await f.session.inspect(update);
+    expect(view).toMatchObject({
+      operation: "Update",
+      setId: "91",
+      previousTitle: "Sample",
+    });
+    const rename = vi
+      .spyOn(f.tdlibService, "setStickerSetTitle")
+      .mockImplementation(async (input) => {
+        f.remote.title = input.title;
+      });
+    await f.session.approve(update, view.reviewId);
+    expect(rename).toHaveBeenCalledExactlyOnceWith({
+      shortName: "sample_pack",
+      title,
+    });
+    expect(f.create).toHaveBeenCalledTimes(1);
+    expect((await f.library.getPack(f.packId)).pack).toMatchObject({
+      name: "Sample",
+      telegramTitle: title,
+      telegram: { stickerSetId: "91", dirty: false },
+    });
+  },
+);
+
+mediaTest(
   "rejects expired, declined, revoked, stale, switched-account and modified-media approvals",
   async () => {
     const {
@@ -457,6 +513,30 @@ mediaTest(
       "sample_pack",
     );
     await expect(opened.inspect(fresh.planId)).rejects.toThrow(/not confirmed/);
+    expect(f.create).toHaveBeenCalledTimes(1);
+
+    // A verified desktop recovery must also unblock future agent reviews.
+    opened.close();
+    vi.spyOn(f.tdlibService, "getOwnedStickerSets").mockResolvedValue([
+      f.remote,
+    ]);
+    vi.spyOn(f.tdlibService, "downloadFile").mockResolvedValue({
+      fileId: "remote-1",
+      fileUniqueId: "1",
+      numericFileId: 1,
+      localPath: f.file,
+      isDownloaded: true,
+      size: 1,
+      downloadedSize: 1,
+    });
+    await f.telegram.publishLocalPack({
+      packId: f.packId,
+      title: "Sample",
+      shortName: "sample_pack",
+    });
+    const recovered = await f.library.getPack(f.packId);
+    const next = await f.telegram.inspectRelease(recovered, "sample_pack");
+    expect(next.view.operation).toBe("Update");
     expect(f.create).toHaveBeenCalledTimes(1);
   },
 );

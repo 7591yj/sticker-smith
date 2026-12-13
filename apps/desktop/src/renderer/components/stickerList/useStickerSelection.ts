@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import type { Dispatch, MouseEvent, SetStateAction } from "react";
 import type { StickerItem, StickerPackDetails } from "@sticker-smith/shared";
 import type {
@@ -33,10 +33,14 @@ export function useStickerSelection(
     null,
   );
 
+  const initialized = useRef<string | null>(null);
   useEffect(() => {
-    setSelectedStickerIds([]);
-    setSelectionAnchorId(null);
-  }, [packId]);
+    const first = visibleStickerIds[0];
+    if (initialized.current === packId || !first) return;
+    initialized.current = packId;
+    setSelectedStickerIds([first]);
+    setSelectionAnchorId(first);
+  }, [packId, visibleStickerIds]);
 
   useEffect(() => {
     const visibleIds = new Set(visibleStickerIds);
@@ -54,7 +58,7 @@ export function useStickerSelection(
   }, []);
 
   const handleStickerClick = useCallback(
-    (event: MouseEvent<HTMLDivElement>, sticker: StickerItem) => {
+    (event: MouseEvent<HTMLElement>, sticker: StickerItem) => {
       const stickerId = sticker.id;
       if (
         event.shiftKey &&

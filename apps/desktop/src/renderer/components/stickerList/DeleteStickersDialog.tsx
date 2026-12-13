@@ -33,7 +33,13 @@ export function DeleteStickersDialog({
   };
 
   return (
-    <Dialog open={Boolean(stickerIds)} onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog
+      closeAfterTransition={false}
+      open={Boolean(stickerIds)}
+      onClose={onClose}
+      maxWidth="xs"
+      fullWidth
+    >
       <DialogTitle
         sx={{
           fontSize: appTokens.typography.fontSizes.dialogTitle,
@@ -51,7 +57,7 @@ export function DeleteStickersDialog({
         </DialogContentText>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button size="small" onClick={onClose} disabled={submitting}>
+        <Button autoFocus size="small" onClick={onClose} disabled={submitting}>
           {appTokens.copy.actions.cancel}
         </Button>
         <Button

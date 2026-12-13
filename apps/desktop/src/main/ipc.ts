@@ -6,11 +6,15 @@ import {
   autoFillIdSchema,
   autoFillSchema,
   shareSchema,
+  sampleImportSchema,
   connectionSchema,
   planSchema,
   approvalSchema,
   applySelectionSchema,
   convertSchema,
+  packRevisionSchema,
+  telegramTitleSchema,
+  resolveReviewSchema,
   createPackSchema,
   deleteStickerSchema,
   deleteManyStickersSchema,
@@ -37,6 +41,7 @@ import {
   setPackIconSchema,
   updateTelegramPackSchema,
 } from "@sticker-smith/shared";
+import { sampleImport } from "./mcp/sampleImport";
 import { createReviewHost } from "./mcp/host";
 import { draftCommands } from "./draftCommands";
 import { mainProcessDialogStrings } from "./config/windowConfig";
@@ -44,7 +49,7 @@ import { createBroadcastEmitter } from "./ipc/eventBus";
 import { ConverterService } from "./services/converter/service";
 import { LibraryService } from "./services/library/service";
 import { createPersonalizer } from "./services/personalize";
-import { autoFill } from "./services/autoFill";
+import { autoFill, suggestEmoji } from "./services/autoFill";
 import { SettingsService } from "./services/settingsService";
 import { ShellService } from "./services/shellService";
 import { TelegramSecretsService } from "./services/telegram/secrets/service";
@@ -224,6 +229,7 @@ async function exportStickerFolder(event: IpcMainInvokeEvent, input: unknown) {
 
   return shellService.exportStickerFolder({
     packId: payload.packId,
+    ...(payload.profile && { profile: payload.profile }),
     destinationRoot,
   });
 }
@@ -270,10 +276,19 @@ function registerTelegramIpc(session: ReturnType<typeof createReviewHost>) {
       downloadTelegramPackMediaSchema.parse(input),
     ),
   );
+  safeHandle("telegram.unlockUnsentDraft", (_event, input: unknown) =>
+    telegramService.unlockUnsentDraft(packRevisionSchema.parse(input)),
+  );
   safeHandle("telegram.publishLocalPack", async (_event, input: unknown) =>
     telegramService.publishLocalPack(
       manual(publishLocalPackSchema.parse(input)),
     ),
+  );
+  safeHandle("telegram.review", (_event, input: unknown) =>
+    telegramService.review(listStickersSchema.parse(input).packId),
+  );
+  safeHandle("telegram.resolveReview", (_event, input: unknown) =>
+    telegramService.resolveReview(resolveReviewSchema.parse(input)),
   );
   safeHandle("telegram.updateTelegramPack", async (_event, input: unknown) =>
     telegramService.updateTelegramPack(
@@ -313,6 +328,15 @@ function registerPackIpc() {
   safeHandle("packs.delete", async (_event, input: unknown) =>
     libraryService.deletePack(deletePackSchema.parse(input)),
   );
+  safeHandle("packs.redo", (_event, input: unknown) =>
+    libraryService.redo(packRevisionSchema.parse(input)),
+  );
+  safeHandle("packs.undo", (_event, input: unknown) =>
+    libraryService.undo(packRevisionSchema.parse(input)),
+  );
+  safeHandle("packs.setTelegramTitle", (_event, input: unknown) =>
+    libraryService.setTelegramTitle(telegramTitleSchema.parse(input)),
+  );
   safeHandle("packs.setTelegramShortName", async (_event, input: unknown) =>
     libraryService.setPackTelegramShortName(
       setPackTelegramShortNameSchema.parse(input),
@@ -327,14 +351,22 @@ function registerPackIpc() {
 }
 
 function registerStickerIpc() {
-  const fills = new WeakMap<IpcMainInvokeEvent["sender"], { jobId: string; controller: AbortController }>();
+  const createJobs = () => new WeakMap<IpcMainInvokeEvent["sender"], { jobId: string; controller: AbortController }>();
+  const manualJobs = createJobs();
+  const importJobs = createJobs();
   safeHandle("stickers.cancelAutoFill", ({ sender }, id: unknown) => {
-    const job = fills.get(sender);
-    if (job?.jobId === autoFillIdSchema.parse(id)) job.controller.abort();
+    const jobId = autoFillIdSchema.parse(id);
+    for (const jobs of [manualJobs, importJobs]) {
+      const job = jobs.get(sender);
+      if (job?.jobId === jobId) job.controller.abort();
+    }
   });
-  safeHandle("stickers.autoFill", async ({ sender }, input: unknown) => {
+  const run = (operation: typeof autoFill) => async ({ sender }: IpcMainInvokeEvent, input: unknown) => {
     const request = autoFillSchema.parse(input);
-    if (fills.has(sender)) throw Error("An emoji fill is already running.");
+    const fills = operation === autoFill ? manualJobs : importJobs;
+    const current = fills.get(sender);
+    if (current && !current.controller.signal.aborted)
+      throw Error("An emoji fill is already running.");
     const { jobId } = request;
     const controller = new AbortController();
     const cancel = () => controller.abort();
@@ -343,23 +375,27 @@ function registerStickerIpc() {
     sender.once("did-start-loading", cancel);
     sender.once("render-process-gone", cancel);
     try {
-      return await autoFill(libraryService, request, controller.signal, (completed) => {
+      return await operation(libraryService, request, controller.signal, (completed) => {
         if (!controller.signal.aborted) sender.send("stickers.autoFillProgress", jobId, completed);
       });
     } catch (error) {
       if (controller.signal.aborted) return null;
       throw error;
     } finally {
-      fills.delete(sender);
+      if (fills.get(sender)?.controller === controller) fills.delete(sender);
       sender.off("destroyed", cancel);
       sender.off("did-start-loading", cancel);
       sender.off("render-process-gone", cancel);
     }
-  });
+  };
+  safeHandle("stickers.autoFill", run(autoFill));
+  safeHandle("stickers.suggestEmoji", run(suggestEmoji));
   const personalize = createPersonalizer(libraryService);
-  safeHandle("stickers.personalize", (_event, input: unknown) =>
-    personalize(personalizeSchema.nullable().parse(input)),
-  );
+  const personalizeImport = createPersonalizer(libraryService);
+  safeHandle("stickers.personalize", (_event, input: unknown, scope: unknown) => {
+    const predict = scope === "import" ? personalizeImport : personalize;
+    return predict(personalizeSchema.nullable().parse(input));
+  });
   safeHandle("stickers.importFiles", async (_event, input: unknown) =>
     importStickerFiles(input),
   );
@@ -402,7 +438,7 @@ function registerStickerIpc() {
   safeHandle("stickers.exportFolder", exportStickerFolder);
 }
 
-function registerReview() {
+function registerReview(onAgentConnection?: (connected: boolean) => void) {
   const host = createReviewHost(
     libraryService,
     telegramService,
@@ -417,6 +453,7 @@ function registerReview() {
       return selected.filePaths;
     },
     createBroadcastEmitter("review.changed"),
+    onAgentConnection,
   );
   safeHandle("review.launchConfig", () => ({
     command: app.isPackaged && process.platform === "linux" && process.env.APPIMAGE
@@ -425,6 +462,33 @@ function registerReview() {
     args: app.isPackaged ? ["--mcp"] : [app.getAppPath(), "--mcp"],
   }));
   safeHandle("review.state", () => host.state());
+  const sampling = new WeakMap<IpcMainInvokeEvent["sender"], AbortController>();
+  safeHandle("review.sampleImport", async ({ sender }, input: unknown) => {
+    sampling.get(sender)?.abort();
+    if (input === null) return [];
+    const request = sampleImportSchema.parse(input);
+    const { sampler } = host.active(request.connectionId);
+    if (!sampler) throw Error("This client does not support sampling.");
+    const job = new AbortController();
+    const cancel = () => job.abort();
+    sampling.set(sender, job);
+    sender.once("destroyed", cancel);
+    sender.once("did-start-loading", cancel);
+    sender.once("render-process-gone", cancel);
+    try {
+      const results = await sampleImport(libraryService, sampler, request, job.signal);
+      host.active(request.connectionId);
+      return results;
+    } catch {
+      if (job.signal.aborted) return [];
+      throw Error("Could not get emoji from the connected client.");
+    } finally {
+      if (sampling.get(sender) === job) sampling.delete(sender);
+      sender.off("destroyed", cancel);
+      sender.off("did-start-loading", cancel);
+      sender.off("render-process-gone", cancel);
+    }
+  });
   safeHandle("review.disconnect", (_event, input: unknown) => {
     const { connectionId } = connectionSchema.parse(input);
     const connection = host.active(connectionId);
@@ -460,10 +524,10 @@ function registerReview() {
   return host;
 }
 
-export function registerIpc() {
+export function registerIpc(onAgentConnection?: (connected: boolean) => void) {
   converterService.setEventSink(emitConversionEvent);
   telegramService.subscribe(emitTelegramEvent);
-  const host = registerReview();
+  const host = registerReview(onAgentConnection);
   safeHandle("settings.getConfig", async () => settingsService.getConfig());
   registerTelegramIpc(host);
   registerPackIpc();

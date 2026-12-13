@@ -1,17 +1,18 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { StickerItem } from "@sticker-smith/shared";
 import Alert from "@mui/material/Alert";
-import Box from "@mui/material/Box";
+import CheckCircleOutline from "@mui/icons-material/CheckCircleOutline";
+import TagFaces from "@mui/icons-material/TagFaces";
+import Tune from "@mui/icons-material/Tune";
+import Tooltip from "@mui/material/Tooltip";
+import { EmojiSettings } from "./EmojiSettings";
+import Undo from "@mui/icons-material/Undo";
+import "./review.css";
 import Button from "@mui/material/Button";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
-import Stack from "@mui/material/Stack";
-import TextField from "@mui/material/TextField";
-import ToggleButton from "@mui/material/ToggleButton";
-import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
-import Typography from "@mui/material/Typography";
 import { EmojiPickerDialog } from "../EmojiPickerDialog";
 import { FilePreview } from "../fileBrowser";
 import {
@@ -26,7 +27,11 @@ import { AgentSharing } from "./AgentSharing";
 import { canSharePreview } from "./agentRequest";
 import { ReviewPreferences } from "./ReviewPreferences";
 import { studyRanker } from "./study";
-import { createRanker, mergeSuggestions, packFavorites } from "../../../emojiSuggestions";
+import {
+  createRanker,
+  mergeSuggestions,
+  packFavorites,
+} from "../../../emojiSuggestions";
 import { useAgentSuggestions, usePersonalization } from "./usePersonalization";
 
 const modes = ["Local", "Agent-assisted", "Manual"] as const;
@@ -45,6 +50,7 @@ export default function EmojiReviewDialog({
   revision,
   allStickers = stickers,
   selectedIds = empty,
+  onEditSelected,
   onClose,
   refreshDetails,
 }: {
@@ -53,6 +59,7 @@ export default function EmojiReviewDialog({
   revision?: string;
   allStickers?: StickerItem[];
   selectedIds?: string[];
+  onEditSelected?: () => void;
   onClose: () => void;
   refreshDetails: () => Promise<unknown>;
 }) {
@@ -73,6 +80,7 @@ export default function EmojiReviewDialog({
   const existingGrant = connection?.grants.find((g) => g.packId === packId);
   const [history, setHistory] = useState(readHistory);
   const [aliases, setAliases] = useState(() => readAliases(packId));
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [steps, setSteps] = useState<Step[]>([]);
   const [focus, setFocus] = useState<string>();
   const [picking, setPicking] = useState<string>();
@@ -121,8 +129,11 @@ export default function EmojiReviewDialog({
   );
   const pending = items.filter(({ sticker }) => !decisions.has(sticker.id));
   const current =
-    items.find(({ sticker }) => sticker.id === focus) ?? pending[0];
+    items.find(({ sticker }) => sticker.id === focus) ?? pending[0] ?? items[0];
   const sticker = current?.sticker;
+  const scrollToCurrent = useCallback((node: HTMLButtonElement | null) => {
+    node?.scrollIntoView?.({ block: "nearest" });
+  }, []);
   const selected = sticker && decisions.get(sticker.id);
   const selectedSet = new Set(selectedIds);
   const targets = pending
@@ -146,7 +157,12 @@ export default function EmojiReviewDialog({
 
   function stage(choices: Decision[]) {
     setSteps([...steps, { focus: sticker?.id, decisions: choices }]);
-    setFocus(undefined);
+    const index = items.findIndex((item) => item === current);
+    setFocus(
+      !pending.length && choices.length === 1
+        ? (items[index + 1]?.sticker.id ?? sticker?.id)
+        : undefined,
+    );
     setPicking(undefined);
   }
   function choose(emojis: string[]) {
@@ -205,205 +221,276 @@ export default function EmojiReviewDialog({
     );
   }
 
+  const complete = !sticker || !current;
   return (
     <Dialog
       open
-      maxWidth="sm"
-      fullWidth
-      onClose={saving || steps.length ? undefined : onClose}
+      maxWidth={false}
+      slotProps={{
+        paper: {
+          className: complete ? "emoji-review complete" : "emoji-review",
+        },
+      }}
+      onClose={saving || approved.length ? undefined : onClose}
     >
-      <DialogTitle>Review emoji</DialogTitle>
-      <DialogContent dividers>
-        <Stack spacing={2}>
-          <ToggleButtonGroup
-            size="small"
-            fullWidth
-            exclusive
-            aria-label="Suggestion mode"
-            value={mode}
+      <DialogTitle>
+        <TagFaces fontSize="small" />
+        Review emoji
+        {!complete && (
+          <span className="review-count" role="status">
+            {pending.length > 0 && pending.length + " left · "}
+            {approved.length} to save
+          </span>
+        )}
+        <Tooltip title="Emoji settings" describeChild>
+          <button
+            className="review-settings"
+            aria-label="Emoji settings"
             disabled={saving}
+            onClick={() => setSettingsOpen(true)}
           >
-            {modes.map((option) => (
-              <ToggleButton
-                key={option}
-                value={option}
-                onClick={() => {
-                  if (option !== "Agent-assisted")
-                    preferManualReview(option === "Manual");
-                  setMode(option);
+            <Tune fontSize="small" />
+          </button>
+        </Tooltip>
+      </DialogTitle>
+      {settingsOpen && <EmojiSettings onClose={() => setSettingsOpen(false)} />}
+      <DialogContent>
+        {complete ? (
+          <div className="review-complete" role="status">
+            <CheckCircleOutline />
+            <div>
+              <h2>
+                {stickers.length === 0
+                  ? "No stickers in this view"
+                  : stickers.length === 1
+                    ? "This sticker already has emoji"
+                    : "All " + stickers.length + " stickers have emoji"}
+              </h2>
+              {stickers.length !== allStickers.length && (
+                <p>Review covers the current view.</p>
+              )}
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="review-bar">
+              <div
+                className="review-modes"
+                role="group"
+                aria-label="Suggestion mode"
+              >
+                {modes.map((option) => (
+                  <button
+                    key={option}
+                    disabled={saving}
+                    aria-pressed={option === mode}
+                    onClick={() => {
+                      if (option !== "Agent-assisted")
+                        preferManualReview(option === "Manual");
+                      setMode(option);
+                    }}
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
+              {!manual && fill.length > 0 && (
+                <Button
+                  size="small"
+                  disabled={saving}
+                  onClick={() => stage(fill)}
+                >
+                  Fill empty only ({fill.length})
+                </Button>
+              )}
+            </div>
+            {assisted && (
+              <div className="review-sharing">
+                {connection && revision ? (
+                  <AgentSharing
+                    key={connection.connectionId}
+                    {...{ connection, packId, revision, targets }}
+                    disabled={saving}
+                  />
+                ) : (
+                  <p>
+                    Choose Connect agent in the app menu to use MCP. No previews
+                    shared.
+                  </p>
+                )}
+              </div>
+            )}
+            <div className="review-desk">
+              <div
+                className="review-list"
+                role="listbox"
+                aria-label="Review untagged stickers"
+                onKeyDown={(event) => {
+                  const index = items.indexOf(current);
+                  const next = {
+                    ArrowDown: index + 1,
+                    ArrowUp: index - 1,
+                    Home: 0,
+                    End: items.length - 1,
+                  }[event.key];
+                  if (next === undefined || saving) return;
+                  event.preventDefault();
+                  const target = items[next]?.sticker;
+                  if (target) {
+                    setFocus(target.id);
+                    event.currentTarget
+                      .querySelectorAll<HTMLButtonElement>('[role="option"]')
+                      [next]?.focus();
+                  }
                 }}
               >
-                {option}
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
-          {assisted ? (
-            connection && revision ? (
-              <AgentSharing
-                key={connection.connectionId}
-                {...{ connection, packId, revision, targets }}
-                disabled={saving}
-              />
-            ) : (
-              <Typography variant="body2">
-                Use Connect agent in the sidebar to connect a client that can
-                view images. No previews are shared.
-              </Typography>
-            )
-          ) : (
-            <Typography variant="caption" color="text.secondary">
-              {manual
-                ? "Choose emoji yourself. Suggestions and learning are paused."
-                : "Suggestions run on this device. No previews are sent by local review."}
-              {existingGrant &&
-                existingGrant.access !== "selected" &&
-                " This pack is also shared separately in Agent access."}
-            </Typography>
-          )}
-          <Typography variant="body2" color="text.secondary" role="status">
-            {pending.length} left · {approved.length} to save ·{" "}
-            {stickers.length - items.length} already tagged
-          </Typography>
-          {status && (
-            <Typography variant="caption" color="text.secondary">
-              {status}
-            </Typography>
-          )}
-          {items.length > 0 && (
-            <TextField
-              select
-              size="small"
-              label="Review untagged stickers"
-              slotProps={{ select: { native: true } }}
-              value={sticker?.id ?? ""}
-              disabled={saving}
-              onChange={(event) => setFocus(event.target.value)}
-            >
-              {!sticker && (
-                <option value="">Review complete · revisit a choice</option>
-              )}
-              {items.map(({ sticker: item }) => {
-                const choice = decisions.get(item.id);
-                const status = choice
-                  ? choice.emojis.join(" ") || "Skipped"
-                  : "Pending";
-                return (
-                  <option key={item.id} value={item.id}>
-                    {choice?.bulk && "Filled "}
-                    {status} · {item.originalFileName ?? item.relativePath}
-                  </option>
-                );
-              })}
-            </TextField>
-          )}
-          {sticker && current ? (
-            <>
-              <Box
-                sx={{ height: 180, bgcolor: "action.hover", borderRadius: 1 }}
-              >
-                <FilePreview
-                  absolutePath={sticker.absolutePath}
-                  relativePath={sticker.relativePath}
-                  downloadState={sticker.downloadState}
-                />
-              </Box>
-              <Typography variant="body2">
-                {manual
-                  ? "Choose emoji or skip this sticker."
-                  : current.suggestions.length
-                    ? "Select a suggestion to accept and advance."
-                    : "No match. Choose emoji or skip this sticker."}
-              </Typography>
-              <Stack direction="row" spacing={1}>
-                {current.suggestions.map(({ emoji, reason }) => (
+                {items.map(({ sticker: item }, index) => {
+                  const choice = decisions.get(item.id);
+                  const active = item.id === sticker.id;
+                  const name = item.originalFileName ?? item.relativePath;
+                  const label = choice
+                    ? choice.emojis.join(" ") || "Skipped"
+                    : "Pending";
+                  return (
+                    <button
+                      key={item.id}
+                      role="option"
+                      aria-selected={active}
+                      value={item.id}
+                      disabled={saving}
+                      tabIndex={active ? 0 : -1}
+                      aria-label={name + ", " + label}
+                      ref={active ? scrollToCurrent : undefined}
+                      onClick={() => setFocus(item.id)}
+                    >
+                      <small>{String(index + 1).padStart(2, "0")}</small>
+                      <div className="review-thumb" aria-hidden="true">
+                        <FilePreview {...item} embedded />
+                      </div>
+                      <span title={name}>{name}</span>
+                      {choice?.emojis.length ? (
+                        <b title={label}>
+                          {choice.emojis[0]}
+                          {choice.emojis.length > 1 && (
+                            <small>+{choice.emojis.length - 1}</small>
+                          )}
+                        </b>
+                      ) : (
+                        <small>{choice ? "Skip" : "—"}</small>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="review-detail">
+                <div className="review-preview">
+                  <FilePreview {...sticker} />
+                </div>
+                <div className="review-picks">
+                  {current.suggestions.length > 0 ? (
+                    current.suggestions.map(({ emoji, reason }) => (
+                      <button
+                        key={emoji}
+                        disabled={saving}
+                        aria-pressed={selected?.emojis.includes(emoji) ?? false}
+                        onClick={() => choose([emoji])}
+                      >
+                        <span>{emoji}</span>
+                        {reason}
+                      </button>
+                    ))
+                  ) : (
+                    <p>
+                      {manual
+                        ? "Suggestions and learning are paused."
+                        : "No match yet. Choose emoji or skip."}
+                    </p>
+                  )}
+                </div>
+                <div className="review-choices">
                   <Button
-                    key={emoji}
                     variant="outlined"
-                    fullWidth
+                    onClick={() => setPicking(sticker.id)}
                     disabled={saving}
-                    onClick={() => choose([emoji])}
                   >
-                    <Stack component="span">
-                      <Typography component="span" fontSize={26}>
-                        {emoji}
-                      </Typography>
-                      <Typography variant="caption">{reason}</Typography>
-                    </Stack>
+                    Choose emoji
                   </Button>
-                ))}
-              </Stack>
-              <Stack direction="row" spacing={1}>
-                <Button
-                  onClick={() => setPicking(sticker.id)}
-                  disabled={saving}
-                >
-                  Choose emoji
-                </Button>
-                <Button onClick={() => choose([])} disabled={saving}>
-                  Skip
-                </Button>
-                {!manual && (
-                  <Button
-                    disabled={!fill.length || saving}
-                    onClick={() => stage(fill)}
-                  >
-                    Fill empty only ({fill.length})
+                  <Button onClick={() => choose([])} disabled={saving}>
+                    Skip
                   </Button>
+                </div>
+                {picking === sticker.id && (
+                  <EmojiPickerDialog
+                    open
+                    title="Choose emoji"
+                    initialEmojis={selected?.emojis ?? empty}
+                    onConfirm={choose}
+                    onClose={() => setPicking(undefined)}
+                  />
                 )}
-              </Stack>
-              {picking === sticker.id && (
-                <EmojiPickerDialog
-                  open
-                  title="Choose emoji"
-                  initialEmojis={selected?.emojis ?? empty}
-                  onConfirm={choose}
-                  onClose={() => setPicking(undefined)}
-                />
+              </div>
+            </div>
+            {!assisted && !manual && status && (
+              <p className="review-note">{status}</p>
+            )}
+            {!assisted &&
+              existingGrant &&
+              existingGrant.access !== "selected" && (
+                <p className="review-note">
+                  This pack is shared separately in Agent access.
+                </p>
               )}
-            </>
-          ) : (
-            <Typography variant="body2">
-              {items.length
-                ? "Check your choices above before saving."
-                : "No untagged stickers in this view."}
-            </Typography>
-          )}
-          <Typography variant="caption" color="text.secondary">
-            {!manual &&
-              "Fill stages the first local match for pending stickers. "}
-            {assisted && "Agent suggestions need individual review. "}
-            Skipped stickers stay empty. You can undo until you save.
-          </Typography>
-          {!saving && !manual && (
-            <ReviewPreferences
-              {...{
-                packId,
-                history,
-                aliases,
-                learning,
-                setLearning,
-                setHistory,
-                setAliases,
-              }}
-            />
-          )}
-          {error && <Alert severity="error">{error}</Alert>}
-        </Stack>
+          </>
+        )}
+        {!saving && !manual && (
+          <ReviewPreferences
+            {...{
+              packId,
+              history,
+              aliases,
+              learning,
+              setLearning,
+              setHistory,
+              setAliases,
+            }}
+          />
+        )}
+        {error && <Alert severity="error">{error}</Alert>}
       </DialogContent>
       <DialogActions>
-        <Button disabled={saving || !steps.length} onClick={undo}>
-          Undo
-        </Button>
-        <Button disabled={saving} onClick={onClose}>
-          {approved.length ? "Discard" : "Close"}
-        </Button>
-        <Button
-          disabled={saving || !approved.length}
-          variant="contained"
-          onClick={save}
-        >
-          Save ({approved.length})
-        </Button>
+        {complete ? (
+          <>
+            {!!selectedIds.length && onEditSelected && (
+              <Button onClick={onEditSelected}>
+                Edit selected ({selectedIds.length})
+              </Button>
+            )}
+            <Button variant="contained" onClick={onClose}>
+              Done
+            </Button>
+          </>
+        ) : (
+          <>
+            {!!steps.length && (
+              <Button
+                className="review-undo"
+                startIcon={<Undo />}
+                disabled={saving}
+                onClick={undo}
+              >
+                Undo
+              </Button>
+            )}
+            <Button disabled={saving} onClick={onClose}>
+              {approved.length ? "Discard" : "Close"}
+            </Button>
+            {!!approved.length && (
+              <Button disabled={saving} variant="contained" onClick={save}>
+                Save ({approved.length})
+              </Button>
+            )}
+          </>
+        )}
       </DialogActions>
     </Dialog>
   );

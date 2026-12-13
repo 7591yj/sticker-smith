@@ -4,6 +4,7 @@ import type {
   reorderStickerSchema,
   telegramTitleSchema,
   packRevisionSchema,
+  updateTelegramPackSchema,
 } from "../schema/mutations";
 import type { PackId, StickerId, StickerItem, Trim } from "./base";
 
@@ -71,9 +72,7 @@ export interface SetPackTelegramShortNameInput {
   shortName: string | null;
 }
 
-export interface UpdateTelegramPackInput {
-  packId: PackId;
-}
+export type UpdateTelegramPackInput = z.infer<typeof updateTelegramPackSchema>;
 export type ResolveReviewInput = z.infer<typeof resolveReviewSchema>;
 export type PackRevisionInput = z.infer<typeof packRevisionSchema>;
 export type TelegramTitleInput = z.infer<typeof telegramTitleSchema>;

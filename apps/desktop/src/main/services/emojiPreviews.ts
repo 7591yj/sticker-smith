@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { StickerPackDetails, StickerItem } from "@sticker-smith/shared";
+import type { LibraryService } from "./library/service";
 import { isWithinDirectory } from "../utils/fsUtils";
 import { resolveBackendCommand } from "./converter/backendResolver";
 import type { BackendCommand } from "./converter/types";
@@ -72,4 +73,51 @@ export async function previewStrip(
     mimeType: "image/png",
     data: stdout.toString("base64"),
   };
+}
+
+// The initial selection fixes which media may be shared. A gallery edit
+// during inference only disqualifies the individual items that changed.
+// Explicit manual fills still require the entire approved revision.
+export async function preparePreviewBatch(
+  library: Pick<LibraryService, "getPack">,
+  original: StickerPackDetails,
+  targets: StickerItem[],
+  signal: AbortSignal,
+  strict: boolean,
+) {
+  async function eligible() {
+    signal.throwIfAborted();
+    const latest = await library.getPack(original.pack.id);
+    signal.throwIfAborted();
+    if (strict && latest.pack.updatedAt !== original.pack.updatedAt)
+      throw Error("The draft changed. Select the stickers again.");
+    const byId = new Map(latest.stickers.map((item) => [item.id, item]));
+    return targets.flatMap((target) => {
+      const item = byId.get(target.id);
+      return item?.sha256 &&
+        item.sha256 === target.sha256 &&
+        !item.emojiList.length &&
+        (!item.downloadState || item.downloadState === "ready")
+        ? [item]
+        : [];
+    });
+  }
+  const prepared = [];
+  for (const item of await eligible()) {
+    signal.throwIfAborted();
+    try {
+      const { output, backend } = await validatedMedia(original, item);
+      prepared.push({
+        id: item.id,
+        image: await previewStrip(output, backend),
+      });
+    } catch {
+      if (strict || (await eligible()).some((s) => s.id === item.id))
+        throw Error(
+          "A selected preview changed or could not be decoded. Recheck the pack.",
+        );
+    }
+  }
+  const current = new Set((await eligible()).map((item) => item.id));
+  return prepared.filter(({ id }) => current.has(id));
 }

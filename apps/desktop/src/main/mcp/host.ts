@@ -5,6 +5,7 @@ import type { ReviewConnection } from "@sticker-smith/shared";
 import type { ConverterService } from "../services/converter/service";
 import type { LibraryService } from "../services/library/service";
 import type { TelegramService } from "../services/telegram/service";
+import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { ReviewSession } from "./session";
 
 export function createReviewHost(
@@ -13,12 +14,14 @@ export function createReviewHost(
   converter: ConverterService,
   chooseFiles: (name: string) => Promise<string[]>,
   notify: (packId?: string) => void,
+  onConnectionChange?: (connected: boolean) => void,
 ) {
   let current:
     | {
         id: string;
         session: ReviewSession;
         client?: string;
+        sampler?: Server;
         close: () => void;
         attached: boolean;
       }
@@ -40,6 +43,7 @@ export function createReviewHost(
       if (current?.id !== id) return;
       clearTimeout(deadline);
       current = undefined;
+      onConnectionChange?.(false);
       session.close();
       input.off("end", close);
       input.off("close", close);
@@ -68,6 +72,9 @@ export function createReviewHost(
         clearTimeout(deadline);
         current.client =
           server.server.getClientVersion()?.name.slice(0, 80) || "MCP client";
+        if (server.server.getClientCapabilities()?.sampling)
+          current.sampler = server.server;
+        onConnectionChange?.(true);
         notify();
       };
       await server.connect(new StdioServerTransport(input, output));
@@ -95,6 +102,7 @@ export function createReviewHost(
         connectionId: current.id,
         client: current.client,
         attached: current.attached,
+        sampling: !!current.sampler,
       } satisfies ReviewConnection;
     },
     shared: (packId: string) => current?.session.shared(packId),

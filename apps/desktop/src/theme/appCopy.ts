@@ -17,7 +17,7 @@ export const appCopy = {
     downloadMedia: "Download files",
     downloadingMedia: "Downloading…",
     import: "Import",
-    editEmojis: "Edit Emojis",
+    editEmojis: "Edit emoji",
     export: "Export",
     logout: "Logout",
     newPack: "New pack",
@@ -38,7 +38,7 @@ export const appCopy = {
   },
   dialogs: {
     conversionFailed: "Some files could not be added",
-    editEmojis: "Edit Emojis",
+    editEmojis: "Edit emoji",
     editSelectedEmojis: "Edit Emojis for Selection",
     newPack: "New Pack",
     renamePack: "Rename Pack",
@@ -46,7 +46,7 @@ export const appCopy = {
     telegramSetup: "Telegram Setup",
     syncWarningTitle: "Keep local edits",
     syncWarningDescription:
-      "Sync will skip these packs to keep your unpublished changes:",
+      "Checking Telegram keeps your local edits. Open these packs to review differences before updating.",
     packName: "Pack name",
   },
   emptyStates: {
