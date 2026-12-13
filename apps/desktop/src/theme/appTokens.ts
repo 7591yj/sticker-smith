@@ -32,7 +32,7 @@ const layoutSpacing = {
   browserToolbarTop: 1.25,
   browserToolbarBottom: 1,
   menuIconGap: 1.5,
-  sidebarPaddingX: 1.5,
+
   sectionLabelTop: 0.75,
   sectionLabelCompactTop: 0.5,
   sectionLabelBottom: 0.25,
@@ -127,7 +127,6 @@ export const appTokens = {
     radius: shapeRadius,
   },
   layout: {
-    sidebarWidth: 264,
     panelHeaderMinHeight: 48,
     tabsMinHeight: 40,
     spacing: layoutSpacing,
@@ -149,7 +148,6 @@ export const appTokens = {
       badgeIcon: 10,
     },
     icon: {
-      sidebarBrand: 18,
       panelAction: 17,
       action: 16,
       compactAction: 15,
