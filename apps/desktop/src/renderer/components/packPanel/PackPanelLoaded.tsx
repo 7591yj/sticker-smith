@@ -1,3 +1,4 @@
+import Button from "@mui/material/Button";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import type { StickerPackDetails } from "@sticker-smith/shared";
@@ -96,6 +97,14 @@ export function PackPanelLoaded(props: PackPanelLoadedProps) {
     onDownloadTelegramPackMedia,
   } = props;
   const { pack } = details;
+  const retryIds = details.stickers
+    .filter(
+      (item) =>
+        !item.telegram &&
+        (item.downloadState === "failed" ||
+          (item.sourceRelativePath && item.downloadState === "missing")),
+    )
+    .map((item) => item.id);
   const derived = getPackPanelDerivedState(
     details,
     telegramPublishing,
@@ -143,6 +152,17 @@ export function PackPanelLoaded(props: PackPanelLoadedProps) {
           )
         }
       />
+      {!converting && retryIds.length > 0 && (
+        <Button
+          onClick={() =>
+            void window.stickerSmith.conversion
+              .convert({ packId: pack.id, stickerIds: retryIds })
+              .then(() => props.refreshDetails(pack.id))
+          }
+        >
+          Repair media ({retryIds.length})
+        </Button>
+      )}
       {pack.telegram?.lastSyncError && !derived.telegramUnsupported ? (
         <PackSyncErrorBanner message={pack.telegram.lastSyncError} />
       ) : null}

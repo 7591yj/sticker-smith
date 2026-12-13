@@ -1,6 +1,11 @@
 import { hashEmojiList, type StickerItem } from "@sticker-smith/shared";
 
-export type StickerStatus = "draft" | "ready" | "synced" | "modified" | "failed";
+export type StickerStatus =
+  | "draft"
+  | "ready"
+  | "synced"
+  | "modified"
+  | "failed";
 
 export function getStickerStatus(sticker: StickerItem): StickerStatus {
   if (isFailed(sticker)) return "failed";
@@ -19,7 +24,13 @@ export function isFailed(sticker: StickerItem) {
 }
 
 export function isDraft(sticker: StickerItem) {
-  return !isFailed(sticker) && (!sticker.absolutePath || sticker.emojiList.length === 0);
+  return (
+    !isFailed(sticker) &&
+    (!sticker.absolutePath ||
+      (sticker.downloadState !== undefined &&
+        sticker.downloadState !== "ready") ||
+      sticker.emojiList.length === 0)
+  );
 }
 
 function getBaselineEmojiHash(sticker: StickerItem) {

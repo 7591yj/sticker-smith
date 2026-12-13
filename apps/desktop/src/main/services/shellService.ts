@@ -1,3 +1,4 @@
+import { validatePackFiles } from "./converter/validate";
 import { shell } from "electron";
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
@@ -119,11 +120,22 @@ export class ShellService {
       throw new Error("Destination cannot be inside the stickers folder.");
     }
 
-    await fs.cp(stickerRoot, targetRoot, {
-      recursive: true,
-      force: false,
-      errorOnExist: true,
-    });
+    await validatePackFiles(details);
+    await fs.mkdir(targetRoot);
+    try {
+      for (const sticker of details.stickers) {
+        const target = path.join(targetRoot, sticker.relativePath);
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        await fs.copyFile(
+          sticker.absolutePath,
+          target,
+          fs.constants.COPYFILE_EXCL,
+        );
+      }
+    } catch (error) {
+      await fs.rm(targetRoot, { recursive: true, force: true });
+      throw error;
+    }
 
     return targetRoot;
   }

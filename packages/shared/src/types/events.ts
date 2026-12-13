@@ -102,6 +102,9 @@ export interface ConversionJobEvent {
     | "sticker_failed"
     | "job_finished";
   jobId: string;
+  packId?: string;
+  packName?: string;
+  fileName?: string;
   stickerId?: StickerId;
   mode?: ConversionMode;
   outputPath?: string;

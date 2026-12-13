@@ -34,6 +34,24 @@ export const telegramShortNameSchema = z
   .max(64)
   .regex(/^[A-Za-z][A-Za-z0-9_]*$/);
 
+export const webmProbeSchema = z.object({
+  streams: z
+    .array(
+      z.object({
+        codec_name: z.string(),
+        width: z.number().positive(),
+        height: z.number().positive(),
+        avg_frame_rate: z.string(),
+        nb_read_frames: z.coerce.number().positive(),
+      }),
+    )
+    .length(1),
+  format: z.object({
+    format_name: z.string(),
+    duration: z.coerce.number().positive(),
+  }),
+});
+
 export const conversionTaskSchema = z.object({
   stickerId: stickerIdSchema,
   sourcePath: z.string().min(1),

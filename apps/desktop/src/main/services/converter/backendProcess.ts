@@ -1,151 +1,91 @@
 import { spawn } from "node:child_process";
+import path from "node:path";
+import { createInterface } from "node:readline";
 import {
   conversionJobEventSchema,
-  type ConversionJobEvent,
+  type ConversionJobRequest,
+  type ConversionTask,
 } from "@sticker-smith/shared";
-import type {
-  ConversionBackendProcessInput,
-  ConversionEventQueue,
-  ConversionProcessSettler,
-  NdjsonParseResult,
-} from "./types";
+import type { BackendCommand } from "./types";
 
-function parseConversionJobEvent(line: string): ConversionJobEvent {
-  return conversionJobEventSchema.parse(JSON.parse(line)) as ConversionJobEvent;
-}
+type StickerEvent = Extract<
+  ReturnType<typeof conversionJobEventSchema.parse>,
+  { stickerId: string }
+>;
 
-function parseNdjsonLines(lines: string[]): ConversionJobEvent[] {
-  return lines.filter((line) => line.trim()).map(parseConversionJobEvent);
-}
-
-function parseNdjsonChunk(buffer: string): ConversionJobEvent[] {
-  return parseNdjsonLines(buffer.split("\n"));
-}
-
-function flushStandaloneNdjsonValue(buffer: string): NdjsonParseResult | null {
-  const trimmed = buffer.trim();
-  if (!trimmed.includes("\n") && trimmed.length > 0) {
-    try {
-      return { buffer: "", events: [parseConversionJobEvent(trimmed)] };
-    } catch {
-      return null;
-    }
+export async function runConversionBackendProcess({
+  backend,
+  request,
+  onEvent,
+}: {
+  backend: BackendCommand;
+  request: ConversionJobRequest;
+  onEvent: (task: ConversionTask, event: StickerEvent) => Promise<void>;
+}) {
+  const tasks = new Map(request.tasks.map((task) => [task.stickerId, task]));
+  const root = path.resolve(request.outputRoot);
+  for (const task of tasks.values()) {
+    if (
+      path.dirname(path.resolve(task.outputPath)) !== root ||
+      !task.outputPath.endsWith(".webm")
+    )
+      throw Error("Expected a WebM file in the staging directory.");
   }
 
-  return null;
-}
-
-function consumeNdjsonChunk(buffer: string, chunk: Buffer): NdjsonParseResult {
-  const lines = `${buffer}${chunk.toString()}`.split("\n");
-  const next = { buffer: lines.pop() ?? "", events: parseNdjsonLines(lines) };
-  return flushStandaloneNdjsonValue(next.buffer) ?? next;
-}
-
-function createConversionEventQueue(
-  input: Pick<
-    ConversionBackendProcessInput,
-    "packId" | "stickerPathRegistry" | "handleEvents"
-  >,
-  settler: Pick<ConversionProcessSettler, "isSettled" | "rejectOnce">,
-): ConversionEventQueue {
-  let eventQueue = Promise.resolve();
-
-  return {
-    enqueue(events: ConversionJobEvent[]): void {
-      if (events.length === 0 || settler.isSettled()) return;
-
-      eventQueue = eventQueue.then(() =>
-        input.handleEvents(input.packId, input.stickerPathRegistry, events),
-      );
-      eventQueue.catch(settler.rejectOnce);
-    },
-    flush: () => eventQueue,
-  };
-}
-
-function finishConversionBackendProcess(
-  code: number | null,
-  stderrBuffer: string,
-  settler: ConversionProcessSettler,
-): void {
-  if (settler.isSettled()) return;
-  if (code === 0) {
-    settler.resolveOnce();
-    return;
-  }
-
-  settler.rejectOnce(
-    new Error(stderrBuffer || `Backend exited with code ${code}`),
-  );
-}
-
-async function flushConversionStdout(
-  stdoutBuffer: string,
-  queue: ConversionEventQueue,
-): Promise<string> {
-  if (stdoutBuffer.trim()) {
-    queue.enqueue(parseNdjsonChunk(stdoutBuffer));
-    return "";
-  }
-
-  return stdoutBuffer;
-}
-
-export async function runConversionBackendProcess(
-  input: ConversionBackendProcessInput,
-): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(input.backend.command, input.backend.args, {
-      cwd: input.backend.cwd,
-      env: input.backend.env,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-
-    let stdoutBuffer = "";
-    let stderrBuffer = "";
-    let settled = false;
-
-    const settler: ConversionProcessSettler = {
-      isSettled: () => settled,
-      resolveOnce: () => {
-        if (!settled) {
-          settled = true;
-          resolve();
-        }
-      },
-      rejectOnce: (error: unknown) => {
-        if (settled) return;
-
-        settled = true;
-        reject(error instanceof Error ? error : new Error(String(error)));
-        if (!child.killed) child.kill();
-      },
-    };
-    const queue = createConversionEventQueue(input, settler);
-
-    child.stdout.on("data", (chunk: Buffer) => {
-      try {
-        const parsed = consumeNdjsonChunk(stdoutBuffer, chunk);
-        stdoutBuffer = parsed.buffer;
-        queue.enqueue(parsed.events);
-      } catch (error) {
-        settler.rejectOnce(error);
-      }
-    });
-
-    child.stderr.on("data", (chunk: Buffer) => {
-      stderrBuffer += chunk.toString();
-    });
-
-    child.on("error", settler.rejectOnce);
-    child.on("close", (code) => {
-      void (async () => {
-        stdoutBuffer = await flushConversionStdout(stdoutBuffer, queue);
-        await queue.flush();
-        finishConversionBackendProcess(code, stderrBuffer, settler);
-      })().catch(settler.rejectOnce);
-    });
-
-    child.stdin.end(JSON.stringify(input.request));
+  const child = spawn(backend.command, backend.args, {
+    cwd: backend.cwd,
+    env: backend.env,
   });
+  let stderr = "";
+  let failure: Error | undefined;
+  const abort = (error: Error) => {
+    failure ??= error;
+    if (child.pid && !child.killed) child.kill();
+    lines.close();
+    child.stdout.destroy();
+    child.stderr.destroy();
+  };
+  const timeout = setTimeout(
+    () => abort(Error("Conversion timed out after ten minutes.")),
+    600_000,
+  );
+  child.on("error", abort);
+  child.stdin.on("error", abort);
+  child.stderr.setEncoding("utf8").on("data", (chunk) => {
+    stderr += chunk;
+  });
+  const closed = new Promise<void>((resolve) =>
+    child.once("close", () => resolve()),
+  );
+  const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+  try {
+    child.stdin.end(JSON.stringify(request));
+    // readline handles split UTF-8 sequences and the last line without a newline.
+    for await (const line of lines) {
+      timeout.refresh();
+      if (!line.trim()) continue;
+      const event = conversionJobEventSchema.parse(JSON.parse(line));
+      if (event.jobId !== request.jobId)
+        throw Error("Unexpected conversion job ID.");
+      if (!("stickerId" in event)) continue;
+      const task = tasks.get(event.stickerId);
+      if (
+        !task ||
+        task.mode !== event.mode ||
+        (event.type === "sticker_completed" &&
+          path.resolve(event.outputPath) !== task.outputPath)
+      )
+        throw Error(`Unexpected conversion output for ${event.stickerId}.`);
+      if (event.type !== "sticker_started") tasks.delete(event.stickerId);
+      await onEvent(task, event);
+    }
+    await closed;
+    if (failure) throw failure;
+    if (child.exitCode !== 0)
+      throw Error(stderr || `Converter exited with code ${child.exitCode}`);
+  } finally {
+    clearTimeout(timeout);
+    lines.close();
+    if (child.exitCode === null && !child.killed) child.kill();
+  }
 }

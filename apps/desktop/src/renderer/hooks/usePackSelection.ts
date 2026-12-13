@@ -53,8 +53,20 @@ function usePackListSelection(): PackListSelection {
   return { packs, refreshPacks, selectedPackId, setSelectedPackId };
 }
 
-function usePackDetailsSelection(refreshPacks: () => Promise<PackListState>): PackDetailsSelection {
-  const [details, setDetails] = useState<PackDetailsState>(null);
+function usePackDetailsSelection(
+  selectedPackId: string | null,
+  refreshPacks: () => Promise<PackListState>,
+): PackDetailsSelection {
+  const [loaded, commit] = useState<PackDetailsState>(null);
+  const selected = useRef(selectedPackId);
+  selected.current = selectedPackId;
+  const details = loaded?.pack.id === selectedPackId ? loaded : null;
+  const setDetails = useCallback<SetDetails>((action) => {
+    commit((current) => {
+      const next = typeof action === "function" ? action(current) : action;
+      return next && next.pack.id !== selected.current ? current : next;
+    });
+  }, []);
   const latestDetailsRef = useLatestDetailsRef(details);
 
   const refreshDetails = useCallback(async (packId: string) => {
@@ -68,7 +80,7 @@ function usePackDetailsSelection(refreshPacks: () => Promise<PackListState>): Pa
       try {
         return await refreshDetails(packId);
       } catch {
-        setDetails(null);
+        if (selected.current === packId) setDetails(null);
         await refreshPacks();
         return null;
       }
@@ -128,7 +140,7 @@ export function usePackSelection() {
     refreshDetails,
     refreshDetailsSafely,
     setDetails,
-  } = usePackDetailsSelection(refreshPacks);
+  } = usePackDetailsSelection(selectedPackId, refreshPacks);
 
   useSelectedPackDetails(selectedPackId, refreshPacks, setDetails);
 

@@ -1,4 +1,10 @@
-import { useCallback, useState, type MouseEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
 import type { StickerPack } from "@sticker-smith/shared";
 import { appTokens } from "../../../theme/appTokens";
 import { emptyTelegramStateLabel, getSidebarLabels } from "./sidebarActionLabels";
@@ -105,6 +111,12 @@ export function useSidebarModel({
   const [telegramDialogOpen, setTelegramDialogOpen] = useState(false);
   const [activePackFilter, setActivePackFilter] =
     useState<SidebarPackFilter>("telegram");
+  const selectedSource = packs.find(
+    (pack) => pack.id === selectedPackId,
+  )?.source;
+  useEffect(() => {
+    if (selectedSource) setActivePackFilter(selectedSource);
+  }, [selectedSource, selectedPackId]);
   const [showUnsupportedTelegram, setShowUnsupportedTelegram] = useState(false);
   const [telegramMenuAnchor, setTelegramMenuAnchor] =
     useState<HTMLElement | null>(null);
@@ -139,11 +151,15 @@ export function useSidebarModel({
     setSelectedPackId(pack.id);
     setCreateDialogOpen(false);
   };
+  const currentSelection = useRef(selectedPackId);
+  currentSelection.current = selectedPackId;
   const handleImportDir = async () => {
+    const before = selectedPackId;
     const result = await window.stickerSmith.packs.createFromDirectory();
     if (result) {
       await refreshPacks();
-      setSelectedPackId(result.pack.id);
+      if (currentSelection.current === before)
+        setSelectedPackId(result.pack.id);
     }
   };
   const handleRenameConfirm = async (name: string) => {

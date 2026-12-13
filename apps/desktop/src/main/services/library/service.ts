@@ -25,6 +25,7 @@ import {
 } from "./helpers";
 import { hydratePackDetails, PackRepository } from "../pack/repository";
 import { TelegramMirrorStore } from "../telegram/mirror/store";
+import { pathExists } from "../../utils/fsUtils";
 import { nowIso } from "../../utils/timeUtils";
 
 export class LibraryService {
@@ -116,11 +117,20 @@ export class LibraryService {
     return details.pack;
   }
 
-  async importFiles(packId: string, filePaths: string[]): Promise<ImportResult> {
+  async importFiles(
+    packId: string,
+    filePaths: string[],
+    pendingIcon = false,
+  ): Promise<ImportResult> {
     let result: ImportResult = { imported: [], skipped: [] };
     await this.mutatePackRecord(packId, async (record, rootPath) => {
-      result = await importStickerFiles(record, rootPath, filePaths);
-      markTelegramMirrorStale(record);
+      result = await importStickerFiles(
+        record,
+        rootPath,
+        filePaths,
+        pendingIcon,
+      );
+      if (result.imported.length) markTelegramMirrorStale(record);
     });
     return result;
   }
@@ -185,13 +195,56 @@ export class LibraryService {
     return this.renameSticker({ packId: input.packId, stickerId: input.stickerId, nextRelativePath: path.posix.join(input.nextDirectory, path.posix.basename(sticker.relativePath)) });
   }
 
-  async recordConversionResult(packId: string, result: { stickerId: string; mode: "icon" | "sticker"; outputFileName: string; sizeBytes: number }) {
-    const { record, rootPath } = await this.repo.readPackRecordById(packId);
-    await applyConversionResult(record, rootPath, result);
-    await this.repo.writePackRecord(rootPath, record);
+  async recordConversionResult(
+    packId: string,
+    input: {
+      stickerId: string;
+      mode: "icon" | "sticker";
+      stagedPath: string;
+      sizeBytes: number;
+    },
+  ) {
+    const saved = await this.mutatePackRecord(packId, async (record, rootPath) => {
+      const sticker = findStickerOrThrow(record, input.stickerId);
+      const target = path.join(rootPath, "webm", sticker.relativePath);
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.rename(input.stagedPath, target);
+      await applyConversionResult(record, rootPath, { ...input, outputFileName: sticker.relativePath });
+    });
+    return saved.stickers.find(item => item.id === input.stickerId)?.absolutePath;
   }
 
-  async getConversionContext(packId: string) { return this.getPack(packId); }
+  async recordConversionFailure(packId: string, stickerId: string) {
+    return this.mutatePackRecord(packId, (record) => {
+      const sticker = findStickerOrThrow(record, stickerId);
+      sticker.downloadState = "failed";
+    });
+  }
+
+  async getConversionContext(packId: string, stickerIds: string[]) {
+    const details = await this.getPack(packId);
+    const ids = new Set(stickerIds);
+    const selected = details.stickers.filter(item => ids.has(item.id));
+    if (selected.some(item => item.telegram)) throw Error("Use Telegram media download to restore these stickers.");
+    const legacy = selected.filter(item => !item.sourceRelativePath);
+    if (!legacy.length) return details;
+    // Early v4 stored the only managed copy in webm/, sometimes with the wrong extension.
+    return this.mutatePackRecord(packId, async (record, rootPath) => {
+      const dir = path.join(rootPath, "source");
+      await fs.mkdir(dir, { recursive: true });
+      for (const item of legacy) {
+        const sticker = findStickerOrThrow(record, item.id);
+        if (sticker.sourceRelativePath) continue;
+        const extension =
+          path.extname(sticker.originalFileName ?? "") || ".webm";
+        const file = `${randomUUID()}${extension}`;
+        const original = path.join(rootPath, "webm", sticker.relativePath);
+        if (!(await pathExists(original))) continue;
+        await fs.copyFile(original, path.join(dir, file));
+        sticker.sourceRelativePath = file;
+      }
+    });
+  }
 
   async upsertTelegramMirror(input: Parameters<TelegramMirrorStore["upsertTelegramMirror"]>[0]) { return this.telegramMirrorStore.upsertTelegramMirror(input); }
   async writeTelegramStickerFile(input: { packId: string; stickerId: string; sourceFilePath: string; relativePath?: string; baselineStickerHash?: string | null; baselineEmojiHash?: string | null }) { return this.telegramMirrorStore.writeTelegramStickerFile(input); }

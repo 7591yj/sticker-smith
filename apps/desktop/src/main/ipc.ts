@@ -59,8 +59,31 @@ function safeHandle<TArgs extends unknown[], TResult>(
       return await handler(event, ...args);
     } catch (error) {
       console.error(`[ipc] ${channel}:`, error);
+      if (
+        [
+          "stickers.exportFolder",
+          "conversion.convert",
+          "packs.createFromDirectory",
+          "packs.chooseIcon",
+        ].includes(channel)
+      ) {
+        void dialog.showMessageBox({
+          type: "error",
+          message: "Media operation failed",
+          detail: error instanceof Error ? error.message : String(error),
+        });
+      }
       throw error;
     }
+  });
+}
+
+function reportSkipped(skipped: string[]) {
+  if (!skipped.length) return;
+  void dialog.showMessageBox({
+    type: "info",
+    message: `Skipped ${skipped.length} unsupported files`,
+    detail: skipped.map((file) => path.basename(file)).join("\n"),
   });
 }
 
@@ -78,7 +101,16 @@ async function createPackFromDirectory() {
   const pack = await libraryService.createPack({
     name: path.basename(directoryPath),
   });
-  await libraryService.importDirectory(pack.id, directoryPath);
+  const { imported, skipped } = await libraryService.importDirectory(
+    pack.id,
+    directoryPath,
+  );
+  reportSkipped(skipped);
+  if (imported.length)
+    return converterService.convert({
+      packId: pack.id,
+      stickerIds: imported.map((item) => item.id),
+    });
   return libraryService.getPack(pack.id);
 }
 
@@ -92,16 +124,16 @@ async function choosePackIcon(input: unknown) {
     return null;
   }
 
-  const imported = await libraryService.importFiles(payload.packId, [filePath]);
+  const imported = await libraryService.importFiles(
+    payload.packId,
+    [filePath],
+    true,
+  );
   const asset = imported.imported[0];
   if (!asset) {
     throw new Error("Selected file could not be imported as an icon.");
   }
 
-  await libraryService.setPackIcon({
-    packId: payload.packId,
-    stickerId: asset.id,
-  });
   return converterService.convert({
     packId: payload.packId,
     stickerIds: [asset.id],
@@ -118,7 +150,9 @@ async function importStickerFiles(input: unknown) {
       })
     ).filePaths;
 
-  return libraryService.importFiles(payload.packId, filePaths);
+  const result = await libraryService.importFiles(payload.packId, filePaths);
+  reportSkipped(result.skipped);
+  return result;
 }
 
 async function importStickerDirectory(input: unknown) {
@@ -131,9 +165,13 @@ async function importStickerDirectory(input: unknown) {
       })
     ).filePaths[0];
 
-  return directoryPath
-    ? libraryService.importDirectory(payload.packId, directoryPath)
-    : { imported: [], skipped: [] };
+  if (!directoryPath) return { imported: [], skipped: [] };
+  const result = await libraryService.importDirectory(
+    payload.packId,
+    directoryPath,
+  );
+  reportSkipped(result.skipped);
+  return result;
 }
 
 async function exportStickerFolder(event: IpcMainInvokeEvent, input: unknown) {

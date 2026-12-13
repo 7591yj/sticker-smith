@@ -73,7 +73,7 @@ export function PackPanelHeader({
         label={primaryActionLabel}
         tooltip={packPublishTooltip(telegramConnected)}
         icon={<PublishIcon sx={actionIconSx(appTokens.sizes.icon.action)} />}
-        disabled={!telegramConnected || telegramPublishing}
+        disabled={converting || !telegramConnected || telegramPublishing}
         onClick={onPublish}
       />
     ) : (
@@ -86,7 +86,10 @@ export function PackPanelHeader({
         )}
         icon={<PublishIcon sx={actionIconSx(appTokens.sizes.icon.action)} />}
         disabled={
-          !telegramConnected || telegramMirrorBusy || telegramUnsupported
+          converting ||
+          !telegramConnected ||
+          telegramMirrorBusy ||
+          telegramUnsupported
         }
         onClick={onUpdateTelegramPack}
       />
