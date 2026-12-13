@@ -55,12 +55,25 @@
             poetry
             python312Packages.pip
 
-            ffmpeg
+            # Keep Intel Mac support on this nixpkgs pin. FFmpeg 9 includes the
+            # hardcoded tables fix and removed the CELT and shaderc flags.
+            (
+              (ffmpeg.override {
+                version = "9.0.2";
+                hash = "sha256-/c6cVfMSF6JJxCuJs58bxBlmBXDJ+jbnC4pELB97Qb0=";
+              }).overrideAttrs
+                (old: {
+                  patches = builtins.filter (p: (p.name or "") != "unbreak-hardcoded-tables.patch") old.patches;
+                  configureFlags = builtins.filter (
+                    f: !(lib.hasSuffix "libcelt" f || lib.hasSuffix "libshaderc" f)
+                  ) old.configureFlags;
+                })
+            )
             pkg-config
             gcc
             gnumake
           ]
-          ++ lib.optionals stdenv.isLinux [
+          ++ lib.optionals (system == "x86_64-linux") [
             steam-run-free
           ];
       in
