@@ -2,26 +2,35 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import type { SourceMediaKind, StickerItem, StickerPackRecord } from "@sticker-smith/shared";
+import type {
+  SourceMediaKind,
+  StickerItem,
+  StickerPackRecord,
+} from "@sticker-smith/shared";
 import { hashEmojiList, supportedMediaKinds } from "@sticker-smith/shared";
 
 import { resolvePackPaths } from "../pack/repository";
 import { markStickerFileReady } from "../pack/stickerFileState";
-import {
-  isWithinDirectory,
-  pathExists,
-} from "../../utils/fsUtils";
+import { isWithinDirectory, pathExists } from "../../utils/fsUtils";
 import { nowIso } from "../../utils/timeUtils";
 
 const supportedMediaKindsSet = new Set<SourceMediaKind>(supportedMediaKinds);
 
 export function slugify(value: string) {
-  return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "pack";
+  return (
+    value
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "pack"
+  );
 }
 
 function extToKind(filePath: string): SourceMediaKind | null {
   const extension = path.extname(filePath).slice(1).toLowerCase();
-  return supportedMediaKindsSet.has(extension as SourceMediaKind) ? (extension as SourceMediaKind) : null;
+  return supportedMediaKindsSet.has(extension as SourceMediaKind)
+    ? (extension as SourceMediaKind)
+    : null;
 }
 
 function stickerRelativePath(stickerId: string) {
@@ -40,7 +49,10 @@ export async function collectFiles(directoryPath: string): Promise<string[]> {
 }
 
 function nextStickerOrder(record: StickerPackRecord) {
-  return record.stickers.reduce((max, sticker) => Math.max(max, sticker.order), -1) + 1;
+  return (
+    record.stickers.reduce((max, sticker) => Math.max(max, sticker.order), -1) +
+    1
+  );
 }
 
 export async function importStickerFiles(
@@ -112,22 +124,36 @@ export async function importStickerFiles(
   return { imported, skipped };
 }
 
-export function reorderStickers(record: StickerPackRecord, stickerId: string, beforeStickerId: string | null) {
-  const stickers = [...record.stickers].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
-  const current = stickers.findIndex((item) => item.id === stickerId);
-  if (current === -1) throw new Error(`Sticker not found: ${stickerId}`);
-
-  const [moved] = stickers.splice(current, 1);
-  if (!moved) throw new Error(`Sticker not found: ${stickerId}`);
-  const next = beforeStickerId === null ? stickers.length : stickers.findIndex((item) => item.id === beforeStickerId);
+export function reorderStickers(
+  record: StickerPackRecord,
+  stickerIds: string[],
+  beforeStickerId: string | null,
+) {
+  const selected = new Set(stickerIds);
+  const ordered = [...record.stickers].sort(
+    (a, b) => a.order - b.order || a.id.localeCompare(b.id),
+  );
+  const moved = ordered.filter((item) => selected.has(item.id));
+  if (!moved.length || moved.length !== stickerIds.length)
+    throw new Error("Sticker not found or repeated in selection");
+  const stickers = ordered.filter((item) => !selected.has(item.id));
+  const next =
+    beforeStickerId === null
+      ? stickers.length
+      : stickers.findIndex((item) => item.id === beforeStickerId);
   if (next === -1) throw new Error(`Sticker not found: ${beforeStickerId}`);
 
-  stickers.splice(next, 0, moved);
-  stickers.forEach((sticker, order) => { sticker.order = order; });
+  stickers.splice(next, 0, ...moved);
+  stickers.forEach((sticker, order) => {
+    sticker.order = order;
+  });
   record.stickers = stickers;
 }
 
-export function findStickerOrThrow(record: StickerPackRecord, stickerId: string) {
+export function findStickerOrThrow(
+  record: StickerPackRecord,
+  stickerId: string,
+) {
   const sticker = record.stickers.find((item) => item.id === stickerId);
   if (!sticker) throw new Error(`Sticker not found: ${stickerId}`);
   return sticker;
@@ -145,8 +171,15 @@ export function normalizeStickerRelativePath(relativePath: string) {
   return relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
 }
 
-export function setPackIconSticker(record: StickerPackRecord, rootPath: string, stickerId: string | null) {
-  if (stickerId && !record.stickers.some((sticker) => sticker.id === stickerId)) {
+export function setPackIconSticker(
+  record: StickerPackRecord,
+  rootPath: string,
+  stickerId: string | null,
+) {
+  if (
+    stickerId &&
+    !record.stickers.some((sticker) => sticker.id === stickerId)
+  ) {
     throw new Error(`Sticker not found in pack: ${stickerId}`);
   }
 
@@ -161,7 +194,12 @@ export function setPackIconSticker(record: StickerPackRecord, rootPath: string, 
   markTelegramMirrorStale(record);
 }
 
-export async function planStickerRename(record: StickerPackRecord, rootPath: string, stickerId: string, nextRelativePathInput: string) {
+export async function planStickerRename(
+  record: StickerPackRecord,
+  rootPath: string,
+  stickerId: string,
+  nextRelativePathInput: string,
+) {
   const sticker = findStickerOrThrow(record, stickerId);
   const nextRelativePath = normalizeStickerRelativePath(nextRelativePathInput);
   const { outputRoot } = resolvePackPaths(rootPath);
@@ -169,7 +207,10 @@ export async function planStickerRename(record: StickerPackRecord, rootPath: str
   if (!isWithinDirectory(target, outputRoot) || !/\.webm$/i.test(target))
     throw Error("Invalid output filename.");
   if (target === path.resolve(outputRoot, sticker.relativePath)) return;
-  if (record.stickers.some(item => item.relativePath === nextRelativePath) || await pathExists(target))
+  if (
+    record.stickers.some((item) => item.relativePath === nextRelativePath) ||
+    (await pathExists(target))
+  )
     throw Error("Another file already uses that name.");
   const source = path.join(outputRoot, sticker.relativePath);
   sticker.relativePath = nextRelativePath;
@@ -215,22 +256,27 @@ export function telegramPackHasPendingEdits(record: StickerPackRecord) {
   )
     return true;
 
-  return record.stickers.some((sticker) => {
-    if (!sticker.telegram) return true;
-    const baselineEmojiHash =
-      sticker.telegram.baselineEmojiHash ?? hashEmojiList(sticker.emojiList);
-    if (
-      sticker.sha256 &&
-      sticker.sha256 !== sticker.telegram.baselineStickerHash
-    )
-      return true;
-    if (hashEmojiList(sticker.emojiList) !== baselineEmojiHash) return true;
-    if (sticker.order !== sticker.telegram.position) return true;
-    return false;
-  });
+  return record.stickers
+    .filter((item) => item.telegram || item.id !== record.iconStickerId)
+    .some((sticker, index) => {
+      if (!sticker.telegram) return true;
+      const baselineEmojiHash =
+        sticker.telegram.baselineEmojiHash ?? hashEmojiList(sticker.emojiList);
+      if (
+        sticker.sha256 &&
+        sticker.sha256 !== sticker.telegram.baselineStickerHash
+      )
+        return true;
+      if (hashEmojiList(sticker.emojiList) !== baselineEmojiHash) return true;
+      if (index !== sticker.telegram.position) return true;
+      return false;
+    });
 }
 
-export function removeStickers(record: StickerPackRecord, stickerIds: string[]) {
+export function removeStickers(
+  record: StickerPackRecord,
+  stickerIds: string[],
+) {
   const ids = new Set(stickerIds);
   const removed = record.stickers.filter((sticker) => ids.has(sticker.id));
   if (removed.length !== ids.size) throw new Error("Sticker not found");
@@ -238,10 +284,12 @@ export function removeStickers(record: StickerPackRecord, stickerIds: string[]) 
   if (record.telegram) {
     for (const sticker of removed) {
       if (!sticker.telegram) continue;
-      const removals = record.telegram.pendingRemovals ??= [];
+      const removals = (record.telegram.pendingRemovals ??= []);
       removals.push({
         ...sticker.telegram,
-        baselineEmojiHash: sticker.telegram.baselineEmojiHash ?? hashEmojiList(sticker.emojiList),
+        baselineEmojiHash:
+          sticker.telegram.baselineEmojiHash ??
+          hashEmojiList(sticker.emojiList),
       });
     }
   }

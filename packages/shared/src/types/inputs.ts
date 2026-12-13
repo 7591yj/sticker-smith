@@ -1,4 +1,11 @@
-import type { PackId, StickerId, StickerItem } from "./base";
+import type { z } from "zod";
+import type {
+  resolveReviewSchema,
+  reorderStickerSchema,
+  telegramTitleSchema,
+  packRevisionSchema,
+} from "../schema/mutations";
+import type { PackId, StickerId, StickerItem, Trim } from "./base";
 
 export interface ImportResult {
   imported: StickerItem[];
@@ -23,11 +30,7 @@ export interface SetStickerEmojisInput {
   emojis: string[];
 }
 
-export interface ReorderStickerInput {
-  packId: PackId;
-  stickerId: StickerId;
-  beforeStickerId: StickerId | null;
-}
+export type ReorderStickerInput = z.infer<typeof reorderStickerSchema>;
 
 export interface SetManyStickerEmojisInput {
   packId: PackId;
@@ -57,6 +60,7 @@ export interface SyncTelegramPackInput {
 }
 
 export interface PublishLocalPackInput {
+  revision?: string;
   packId: PackId;
   title: string;
   shortName: string;
@@ -70,6 +74,9 @@ export interface SetPackTelegramShortNameInput {
 export interface UpdateTelegramPackInput {
   packId: PackId;
 }
+export type ResolveReviewInput = z.infer<typeof resolveReviewSchema>;
+export type PackRevisionInput = z.infer<typeof packRevisionSchema>;
+export type TelegramTitleInput = z.infer<typeof telegramTitleSchema>;
 
 export interface MoveStickerInput {
   packId: PackId;
@@ -88,6 +95,7 @@ export interface DeleteManyStickersInput {
 }
 
 export interface ConvertInput {
+  trim?: Trim | null;
   packId: PackId;
   stickerIds: StickerId[];
 }

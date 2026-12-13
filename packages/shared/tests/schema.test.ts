@@ -182,6 +182,22 @@ describe("shared schemas", () => {
     ).toBeNull();
   });
 
+  it("validates ordered group moves without accepting ambiguous or empty selections", () => {
+    const group = {
+      packId: "pack-1",
+      stickerIds: ["sticker-1", "sticker-3"],
+      beforeStickerId: "sticker-2",
+    };
+    expect(reorderStickerSchema.parse(group)).toEqual(group);
+    expect(
+      reorderStickerSchema.safeParse({ ...group, stickerIds: [] }).success,
+    ).toBe(false);
+    expect(
+      reorderStickerSchema.safeParse({ ...group, stickerId: "sticker-1" })
+        .success,
+    ).toBe(false);
+  });
+
   it("validates sticker reorder inputs", () => {
     expect(
       reorderStickerSchema.parse({
@@ -191,5 +207,4 @@ describe("shared schemas", () => {
       }).beforeStickerId,
     ).toBeNull();
   });
-
 });
