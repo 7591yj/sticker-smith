@@ -5,6 +5,32 @@ import { browserMetadataRowSx } from "../browserStyles";
 import { BrowserItemFrame } from "./browserItemFrame";
 import type { BrowserItemProps } from "./types";
 
+const galleryFrameSx = {
+  borderRadius: appTokens.shape.radius.card,
+  overflow: "hidden",
+  contentVisibility: "auto",
+  containIntrinsicSize: "96px 132px",
+} as const;
+
+const galleryPreviewSx = {
+  aspectRatio: appTokens.sizes.preview.aspectRatio,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  bgcolor: "background.paper",
+  position: "relative",
+} as const;
+
+const galleryOverlaySx = {
+  position: "absolute",
+  top: 3.5,
+  left: 3.5,
+  zIndex: 1,
+  display: "flex",
+} as const;
+
+const galleryFooterSx = { px: 1, py: 0.9 } as const;
+
 export function BrowserGalleryCard({
   title,
   label,
@@ -19,37 +45,13 @@ export function BrowserGalleryCard({
       {...frameProps}
       title={title}
       isPinned={isPinned}
-      frameSx={{
-        borderRadius: appTokens.shape.radius.card,
-        overflow: "hidden",
-      }}
+      frameSx={galleryFrameSx}
     >
-      <Box
-        sx={{
-          aspectRatio: appTokens.sizes.preview.aspectRatio,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          bgcolor: "background.paper",
-          position: "relative",
-        }}
-      >
+      <Box sx={galleryPreviewSx}>
         {preview}
-        {overlay ? (
-          <Box
-            sx={{
-              position: "absolute",
-              top: 3.5,
-              left: 3.5,
-              zIndex: 1,
-              display: "flex",
-            }}
-          >
-            {overlay}
-          </Box>
-        ) : null}
+        {overlay ? <Box sx={galleryOverlaySx}>{overlay}</Box> : null}
       </Box>
-      <Box sx={{ px: 1, py: 0.9 }}>
+      <Box sx={galleryFooterSx}>
         {label != null && label !== "" ? (
           <Box
             sx={{ display: "flex", alignItems: "center", gap: 0.5, mb: 0.5 }}

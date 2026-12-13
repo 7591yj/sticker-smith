@@ -2,13 +2,56 @@ import type { MouseEvent } from "react";
 import AddReactionOutlinedIcon from "@mui/icons-material/AddReactionOutlined";
 import Box from "@mui/material/Box";
 import Chip from "@mui/material/Chip";
-import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import type { StickerItem } from "@sticker-smith/shared";
 import { appTokens } from "../../theme/appTokens";
 import { stickerStatusMeta } from "./stickerList/stickerStatusMeta";
 import { getStickerStatus } from "./stickerList/stickerStatus";
 import { formatOrderLabel } from "./stickerOrder";
+
+const overlayBoxSx = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 0.5,
+  bgcolor: "background.paper",
+  border: "1px solid",
+  borderColor: "divider",
+  borderRadius: "5px",
+  px: 0.35,
+  py: 0.2,
+} as const;
+
+const overlayLabelSx = {
+  fontSize: appTokens.typography.fontSizes.assetLabel,
+  fontFamily: appTokens.typography.monoFontFamily,
+  letterSpacing: appTokens.typography.letterSpacing.chip,
+  color: "text.secondary",
+  lineHeight: 1,
+} as const;
+
+const statusIconWrapStyle = {
+  display: "inline-flex",
+  alignItems: "center",
+} as const;
+
+const emojiChipDefaultSx = {
+  height: appTokens.sizes.chip.compactHeight,
+  fontSize: appTokens.typography.fontSizes.assetKind,
+  letterSpacing: appTokens.typography.letterSpacing.chip,
+  color: "text.secondary",
+  borderColor: "divider",
+  "& .MuiChip-icon": {
+    ml: 0.55,
+    mr: -0.2,
+    fontSize: 12,
+  },
+} as const;
+
+const emojiChipMissingSx = {
+  ...emojiChipDefaultSx,
+  color: "error.main",
+  borderColor: "error.main",
+} as const;
 
 export function StickerStatusIcon({
   sticker,
@@ -24,9 +67,9 @@ export function StickerStatusIcon({
   const iconColor = color ?? statusColor;
 
   return (
-    <Tooltip title={label}>
+    <span title={label} style={statusIconWrapStyle}>
       <Icon sx={{ fontSize: size, color: iconColor }} />
-    </Tooltip>
+    </span>
   );
 }
 
@@ -46,28 +89,8 @@ export function buildStickerTitle(sticker: StickerItem) {
 
 export function buildStickerOverlay(sticker: StickerItem) {
   return (
-    <Box
-      sx={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 0.5,
-        bgcolor: "background.paper",
-        border: "1px solid",
-        borderColor: "divider",
-        borderRadius: "5px",
-        px: 0.35,
-        py: 0.2,
-      }}
-    >
-      <Typography
-        sx={{
-          fontSize: appTokens.typography.fontSizes.assetLabel,
-          fontFamily: appTokens.typography.monoFontFamily,
-          letterSpacing: appTokens.typography.letterSpacing.chip,
-          color: "text.secondary",
-          lineHeight: 1,
-        }}
-      >
+    <Box sx={overlayBoxSx}>
+      <Typography sx={overlayLabelSx}>
         {formatOrderLabel(sticker.order)}
       </Typography>
       <StickerStatusIcon sticker={sticker} size={11} />
@@ -94,21 +117,11 @@ export function buildStickerMetadata(
       title={appTokens.copy.labels.editEmojisHint}
       clickable={Boolean(onEditEmojis)}
       onClick={onEditEmojis}
-      sx={emojiMetaChipSx(sticker.emojiList.length === 0)}
+      sx={
+        sticker.emojiList.length === 0
+          ? emojiChipMissingSx
+          : emojiChipDefaultSx
+      }
     />
   );
 }
-
-const emojiMetaChipSx = (missingEmoji: boolean) =>
-  ({
-    height: appTokens.sizes.chip.compactHeight,
-    fontSize: appTokens.typography.fontSizes.assetKind,
-    letterSpacing: appTokens.typography.letterSpacing.chip,
-    color: missingEmoji ? "error.main" : "text.secondary",
-    borderColor: missingEmoji ? "error.main" : "divider",
-    "& .MuiChip-icon": {
-      ml: 0.55,
-      mr: -0.2,
-      fontSize: 12,
-    },
-  }) as const;
