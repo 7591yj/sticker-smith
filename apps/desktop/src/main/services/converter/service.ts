@@ -1,70 +1,34 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type {
-  ConversionJobEvent,
-  ConversionTask,
-  ConversionJobRequest,
-} from "@sticker-smith/shared";
+import type { ConversionJobEvent, ConversionTask } from "@sticker-smith/shared";
 import type { LibraryService } from "../library/service";
 import { runConversionBackendProcess } from "./backendProcess";
 import { resolveBackendCommand } from "./backendResolver";
 import { buildConversionTasks } from "./conversionTasks";
-import { validateOutput } from "./validate";
+import { validateOutputWithHash } from "./validate";
 import type { BackendCommand } from "./types";
 
-async function canReuse(task: ConversionTask, backend: BackendCommand) {
-  if (!/\.webm$/i.test(task.sourcePath)) return false;
-  return validateOutput(task.sourcePath, task.mode, backend).catch(() => false);
+async function tryReuse(task: ConversionTask, backend: BackendCommand) {
+  if (!/\.webm$/i.test(task.sourcePath)) return null;
+  return validateOutputWithHash(task.sourcePath, task.mode, backend).catch(
+    () => null,
+  );
 }
 
-// Reuse conforming files and share one Python process for the remaining batch.
-async function runBatch(
-  backend: BackendCommand,
-  request: ConversionJobRequest,
-  {
-    start,
-    complete,
-    fail,
-  }: {
-    start: (task: ConversionTask) => void;
-    complete: (task: ConversionTask) => Promise<void>;
-    fail: (task: ConversionTask, error: unknown) => Promise<void>;
-  },
+async function runWithConcurrency<T>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<void>,
 ) {
-  const encode: ConversionTask[] = [];
-  for (const task of request.tasks) {
-    if (!(await canReuse(task, backend))) {
-      encode.push(task);
-      continue;
-    }
-    start(task);
-    try {
-      await fs.copyFile(task.sourcePath, task.outputPath);
-      await complete(task);
-    } catch (error) {
-      await fail(task, error);
-    }
-  }
-  if (!encode.length) return;
-  try {
-    await runConversionBackendProcess({
-      backend,
-      request: { ...request, tasks: encode },
-      async onEvent(task, event) {
-        switch (event.type) {
-          case "sticker_started":
-            return start(task);
-          case "sticker_failed":
-            return fail(task, event.error);
-          case "sticker_completed":
-            return complete(task);
-        }
-      },
-    });
-  } catch (error) {
-    for (const task of encode) await fail(task, error);
-  }
+  let nextIndex = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (nextIndex < items.length) {
+        await worker(items[nextIndex++]!);
+      }
+    }),
+  );
 }
 
 export class ConverterService {
@@ -113,18 +77,106 @@ export class ConverterService {
     let successCount = 0;
     let stage: string | undefined;
 
-    const fail = async (task: ConversionTask, error: unknown) => {
-      if (!pending.delete(task)) return;
-      const { stickerId, mode } = task;
-      await this.libraryService
-        .recordConversionFailure(packId, stickerId)
-        .catch(console.error);
-      emit({
-        type: "sticker_failed",
-        stickerId,
-        mode,
-        error: error instanceof Error ? error.message : String(error),
+    type ValidatedCommit = {
+      task: ConversionTask;
+      sizeBytes: number;
+      sha256?: string;
+    };
+    const commitBuffer: ValidatedCommit[] = [];
+    const failureBuffer: Array<{ task: ConversionTask; error: unknown }> = [];
+    let flushChain = Promise.resolve();
+
+    let flushTimer: ReturnType<typeof setTimeout> | undefined;
+    const flushCommits = () => {
+      clearTimeout(flushTimer);
+      flushTimer = undefined;
+      flushChain = flushChain.then(async () => {
+        if (commitBuffer.length) {
+          const batch = commitBuffer.splice(0, commitBuffer.length);
+          try {
+            const paths = await this.libraryService.recordConversionResults(
+              packId,
+              batch.map(({ task, sizeBytes, sha256 }) => ({
+                stickerId: task.stickerId,
+                mode: task.mode,
+                stagedPath: task.outputPath,
+                sizeBytes,
+                sha256,
+              })),
+            );
+            for (const { task, sizeBytes } of batch) {
+              if (!pending.delete(task)) continue;
+              successCount++;
+              emit({
+                type: "sticker_completed",
+                stickerId: task.stickerId,
+                mode: task.mode,
+                outputPath: paths.get(task.stickerId),
+                sizeBytes,
+              });
+            }
+          } catch {
+            // Isolate individual failures so one bad entry cannot block others.
+            for (const { task, sizeBytes, sha256 } of batch) {
+              if (!pending.has(task)) continue;
+              try {
+                const outputPath =
+                  await this.libraryService.recordConversionResult(packId, {
+                    stickerId: task.stickerId,
+                    mode: task.mode,
+                    stagedPath: task.outputPath,
+                    sizeBytes,
+                    sha256,
+                  });
+                pending.delete(task);
+                successCount++;
+                emit({
+                  type: "sticker_completed",
+                  stickerId: task.stickerId,
+                  mode: task.mode,
+                  outputPath,
+                  sizeBytes,
+                });
+              } catch (error) {
+                failureBuffer.push({ task, error });
+              }
+            }
+          }
+        }
+        if (failureBuffer.length) {
+          const failedBatch = failureBuffer
+            .splice(0, failureBuffer.length)
+            .filter(({ task }) => pending.delete(task));
+          if (failedBatch.length) {
+            await this.libraryService
+              .recordConversionFailures(
+                packId,
+                failedBatch.map(({ task }) => task.stickerId),
+              )
+              .catch(console.error);
+            for (const { task, error } of failedBatch) {
+              emit({
+                type: "sticker_failed",
+                stickerId: task.stickerId,
+                mode: task.mode,
+                error: error instanceof Error ? error.message : String(error),
+              });
+            }
+          }
+        }
       });
+      return flushChain;
+    };
+
+    const scheduleFlush = () => {
+      if (commitBuffer.length + failureBuffer.length >= 24) void flushCommits();
+      else flushTimer ??= setTimeout(flushCommits, 250);
+    };
+
+    const fail = (task: ConversionTask, error: unknown) => {
+      if (!pending.has(task)) return;
+      failureBuffer.push({ task, error });
+      scheduleFlush();
     };
 
     emit({ type: "job_started", taskCount: tasks.length });
@@ -135,48 +187,88 @@ export class ConverterService {
       for (const task of tasks)
         task.outputPath = path.join(outputRoot, `${randomUUID()}.webm`);
 
-      const complete = async (task: ConversionTask) => {
+      const start = ({ stickerId, mode }: ConversionTask) =>
+        emit({ type: "sticker_started", stickerId, mode });
+
+      const validationPromises: Promise<void>[] = [];
+      const queueValidated = (
+        task: ConversionTask,
+        validated?: { sizeBytes: number; sha256?: string },
+      ) => {
         if (!pending.has(task)) return;
-        const { stickerId, mode, outputPath: stagedPath } = task;
-        try {
-          const sizeBytes = await validateOutput(
-            stagedPath,
-            mode,
-            backend,
-            task.sourcePath,
-          );
-          const outputPath = await this.libraryService.recordConversionResult(
-            packId,
-            { stickerId, mode, stagedPath, sizeBytes },
-          );
-          pending.delete(task);
-          successCount++;
-          emit({
-            type: "sticker_completed",
-            stickerId,
-            mode,
-            outputPath,
-            sizeBytes,
-          });
-        } catch (error) {
-          await fail(task, error);
-        }
+        const p = (async () => {
+          try {
+            const { sizeBytes, sha256 } =
+              validated ??
+              (await validateOutputWithHash(
+                task.outputPath,
+                task.mode,
+                backend,
+                task.sourcePath,
+              ));
+            commitBuffer.push({ task, sizeBytes, sha256 });
+            scheduleFlush();
+          } catch (error) {
+            fail(task, error);
+          }
+        })();
+        validationPromises.push(p);
       };
 
-      await runBatch(
-        backend,
-        { jobId, outputRoot, tasks },
-        {
-          start: ({ stickerId, mode }) =>
-            emit({ type: "sticker_started", stickerId, mode }),
-          complete,
-          fail,
-        },
-      );
-      for (const task of pending)
-        await fail(task, "Conversion stopped before finishing");
+      // Check reusable WebMs in parallel; encode remaining tasks in one multi-core worker process.
+      const encode: ConversionTask[] = [];
+      await runWithConcurrency(tasks, 16, async (task) => {
+        const validated = await tryReuse(task, backend);
+        if (!validated) {
+          encode.push(task);
+          return;
+        }
+        start(task);
+        try {
+          // Stage exactly the bytes that passed validation. The source may
+          // change while the decoder or other workers are running.
+          await fs.writeFile(task.outputPath, validated.buffer);
+          queueValidated(task, validated);
+        } catch (error) {
+          fail(task, error);
+        }
+      });
+
+      if (encode.length) {
+        const unfinished = new Set(encode);
+        try {
+          await runConversionBackendProcess({
+            backend,
+            request: { jobId, outputRoot, tasks: encode },
+            async onEvent(task, event) {
+              if (event.type !== "sticker_started") unfinished.delete(task);
+              switch (event.type) {
+                case "sticker_started":
+                  start(task);
+                  return;
+                case "sticker_failed":
+                  fail(task, event.error);
+                  return;
+                case "sticker_completed":
+                  queueValidated(task);
+                  return;
+              }
+            },
+          });
+        } catch (error) {
+          for (const task of unfinished) fail(task, error);
+        }
+      }
+
+      await Promise.all(validationPromises);
+      await flushCommits();
+      for (const task of pending) {
+        fail(task, "Conversion stopped before finishing");
+      }
+      await flushCommits();
     } catch (error) {
-      for (const task of pending) await fail(task, error);
+      for (const task of pending) fail(task, error);
+      await flushCommits();
     } finally {
       emit({
         type: "job_finished",

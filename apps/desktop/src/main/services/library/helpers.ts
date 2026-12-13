@@ -10,7 +10,6 @@ import { markStickerFileReady } from "../pack/stickerFileState";
 import {
   isWithinDirectory,
   pathExists,
-  sha256ForFile,
 } from "../../utils/fsUtils";
 import { nowIso } from "../../utils/timeUtils";
 
@@ -51,52 +50,66 @@ export async function importStickerFiles(
   pendingIcon = false,
 ) {
   const skipped: string[] = [];
-  const imported: StickerItem[] = [];
   const { sourceRoot } = resolvePackPaths(rootPath);
   await fs.mkdir(sourceRoot, { recursive: true });
 
+  let order = nextStickerOrder(record);
+  const now = nowIso();
+  const staged: Array<{
+    filePath: string;
+    absolutePath: string;
+    recordSticker: StickerPackRecord["stickers"][number];
+  }> = [];
+
   for (const filePath of filePaths) {
-    const sticker = await importStickerFile(record, sourceRoot, filePath, pendingIcon);
-    if (sticker) imported.push(sticker);
-    else skipped.push(filePath);
+    const kind = extToKind(filePath);
+    if (!kind) {
+      skipped.push(filePath);
+      continue;
+    }
+    const id = randomUUID();
+    const relativePath = stickerRelativePath(id);
+    const sourceRelativePath = `${id}.${kind}`;
+    const absolutePath = path.join(sourceRoot, sourceRelativePath);
+    staged.push({
+      filePath,
+      absolutePath,
+      recordSticker: {
+        id,
+        packId: record.id,
+        order: order++,
+        relativePath,
+        sourceRelativePath,
+        pendingIcon: pendingIcon || undefined,
+        originalFileName: path.basename(filePath),
+        emojiList: [],
+        sizeBytes: 0,
+        sha256: null,
+        importedAt: now,
+        updatedAt: now,
+        downloadState: "missing",
+      },
+    });
+  }
+
+  const concurrency = Math.min(16, staged.length);
+  let nextIndex = 0;
+  await Promise.all(
+    Array.from({ length: concurrency }, async () => {
+      while (nextIndex < staged.length) {
+        const entry = staged[nextIndex++]!;
+        await fs.copyFile(entry.filePath, entry.absolutePath);
+      }
+    }),
+  );
+
+  const imported: StickerItem[] = [];
+  for (const entry of staged) {
+    record.stickers.push(entry.recordSticker);
+    imported.push({ ...entry.recordSticker, absolutePath: entry.absolutePath });
   }
 
   return { imported, skipped };
-}
-
-async function importStickerFile(
-  record: StickerPackRecord,
-  sourceRoot: string,
-  filePath: string,
-  pendingIcon: boolean,
-) {
-  const kind = extToKind(filePath);
-  if (!kind) return null;
-
-  const id = randomUUID();
-  const relativePath = stickerRelativePath(id);
-  const sourceRelativePath = `${id}.${kind}`;
-  const absolutePath = path.join(sourceRoot, sourceRelativePath);
-  await fs.copyFile(filePath, absolutePath);
-
-  const now = nowIso();
-  const sticker: StickerPackRecord["stickers"][number] = {
-    id,
-    packId: record.id,
-    order: nextStickerOrder(record),
-    relativePath,
-    sourceRelativePath,
-    pendingIcon: pendingIcon || undefined,
-    originalFileName: path.basename(filePath),
-    emojiList: [],
-    sizeBytes: 0,
-    sha256: null,
-    importedAt: now,
-    updatedAt: now,
-    downloadState: "missing",
-  };
-  record.stickers.push(sticker);
-  return { ...sticker, absolutePath };
 }
 
 export function reorderStickers(record: StickerPackRecord, stickerId: string, beforeStickerId: string | null) {
@@ -148,7 +161,7 @@ export function setPackIconSticker(record: StickerPackRecord, rootPath: string, 
   markTelegramMirrorStale(record);
 }
 
-export async function renameStickerFile(record: StickerPackRecord, rootPath: string, stickerId: string, nextRelativePathInput: string) {
+export async function planStickerRename(record: StickerPackRecord, rootPath: string, stickerId: string, nextRelativePathInput: string) {
   const sticker = findStickerOrThrow(record, stickerId);
   const nextRelativePath = normalizeStickerRelativePath(nextRelativePathInput);
   const { outputRoot } = resolvePackPaths(rootPath);
@@ -156,24 +169,29 @@ export async function renameStickerFile(record: StickerPackRecord, rootPath: str
   if (!isWithinDirectory(target, outputRoot) || !/\.webm$/i.test(target))
     throw Error("Invalid output filename.");
   if (target === path.resolve(outputRoot, sticker.relativePath)) return;
-  if (await pathExists(target))
+  if (record.stickers.some(item => item.relativePath === nextRelativePath) || await pathExists(target))
     throw Error("Another file already uses that name.");
-  await fs.mkdir(path.dirname(target), { recursive: true });
-  await fs.rename(path.join(outputRoot, sticker.relativePath), target);
+  const source = path.join(outputRoot, sticker.relativePath);
   sticker.relativePath = nextRelativePath;
+  return { source, target };
 }
 
-export async function applyConversionResult(
+export function applyConversionResult(
   record: StickerPackRecord,
   rootPath: string,
-  result: { stickerId: string; mode: "icon" | "sticker"; outputFileName: string; sizeBytes: number },
+  result: {
+    stickerId: string;
+    mode: "icon" | "sticker";
+    outputFileName: string;
+    sizeBytes: number;
+    sha256: string;
+  },
 ) {
   const sticker = findStickerOrThrow(record, result.stickerId);
-  const absolutePath = path.join(resolvePackPaths(rootPath).outputRoot, result.outputFileName);
   markStickerFileReady(sticker, {
     relativePath: result.outputFileName,
     sizeBytes: result.sizeBytes,
-    sha256: await sha256ForFile(absolutePath),
+    sha256: result.sha256,
   });
   if (result.mode === "icon") {
     delete sticker.pendingIcon;

@@ -17,7 +17,7 @@ import {
   importStickerFiles,
   markTelegramMirrorStale,
   removeStickers,
-  renameStickerFile,
+  planStickerRename,
   reorderStickers,
   setPackIconSticker,
   slugify,
@@ -25,8 +25,39 @@ import {
 } from "./helpers";
 import { hydratePackDetails, PackRepository } from "../pack/repository";
 import { TelegramMirrorStore } from "../telegram/mirror/store";
-import { pathExists } from "../../utils/fsUtils";
+import { pathExists, sha256ForFile } from "../../utils/fsUtils";
 import { nowIso } from "../../utils/timeUtils";
+
+type OutputChange = { source: string; target: string; replace?: boolean };
+
+// Keep originals until pack.json commits. A failed commit must leave staged files
+// available for the converter's per-item retries.
+async function commitOutputs(changes: OutputChange[], save: () => Promise<void>) {
+  const rollback: Array<() => Promise<void>> = [];
+  const cleanup: string[] = [];
+  try {
+    for (const { source, target, replace } of changes) {
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      if (replace && await pathExists(target)) {
+        const backup = `${target}.${randomUUID()}.bak`;
+        await fs.copyFile(target, backup, fs.constants.COPYFILE_EXCL);
+        rollback.push(() => fs.rename(backup, target));
+        cleanup.push(backup);
+        await fs.rename(source, target);
+        rollback.push(() => fs.rename(target, source));
+      } else {
+        await fs.copyFile(source, target, fs.constants.COPYFILE_EXCL);
+        rollback.push(() => fs.unlink(target));
+        cleanup.push(source);
+      }
+    }
+    await save();
+  } catch (error) {
+    for (const undo of rollback.reverse()) await undo().catch(console.error);
+    throw error;
+  }
+  await Promise.all(cleanup.map(file => fs.unlink(file).catch(console.error)));
+}
 
 export class LibraryService {
   private readonly repo: PackRepository;
@@ -39,13 +70,14 @@ export class LibraryService {
 
   private async mutatePackRecord(
     packId: string,
-    action: (record: StickerPackRecord, rootPath: string) => Promise<void> | void,
+    action: (record: StickerPackRecord, rootPath: string, changes: OutputChange[]) => Promise<void> | void,
   ) {
     return this.repo.withPackMutationLock(packId, async () => {
       const { record, rootPath } = await this.repo.readPackRecordById(packId);
-      await action(record, rootPath);
+      const changes: OutputChange[] = [];
+      await action(record, rootPath, changes);
       compactStickerOrders(record);
-      await this.repo.writePackRecord(rootPath, record);
+      await commitOutputs(changes, () => this.repo.writePackRecord(rootPath, record));
       return hydratePackDetails(record, rootPath);
     });
   }
@@ -200,17 +232,25 @@ export class LibraryService {
   }
 
   async renameSticker(input: { packId: string; stickerId: string; nextRelativePath: string }) {
-    return this.mutatePackRecord(input.packId, async (record, rootPath) => {
-      await renameStickerFile(record, rootPath, input.stickerId, input.nextRelativePath);
+    return this.mutatePackRecord(input.packId, async (record, rootPath, changes) => {
+      const change = await planStickerRename(record, rootPath, input.stickerId, input.nextRelativePath);
+      if (change) changes.push(change);
     });
   }
 
   async renameManyStickers(input: { packId: string; stickerIds: string[]; baseName: string }) {
-    let details: StickerPackDetails | null = null;
-    for (const [index, stickerId] of input.stickerIds.entries()) {
-      details = await this.renameSticker({ packId: input.packId, stickerId, nextRelativePath: `${input.baseName}-${index + 1}.webm` });
-    }
-    return details ?? this.getPack(input.packId);
+    if (!input.stickerIds.length) return this.getPack(input.packId);
+    return this.mutatePackRecord(input.packId, async (record, rootPath, changes) => {
+      for (const [index, stickerId] of input.stickerIds.entries()) {
+        const change = await planStickerRename(
+          record,
+          rootPath,
+          stickerId,
+          `${input.baseName}-${index + 1}.webm`,
+        );
+        if (change) changes.push(change);
+      }
+    });
   }
 
   async moveSticker(input: { packId: string; stickerId: string; nextDirectory: string }) {
@@ -220,6 +260,36 @@ export class LibraryService {
     return this.renameSticker({ packId: input.packId, stickerId: input.stickerId, nextRelativePath: path.posix.join(input.nextDirectory, path.posix.basename(sticker.relativePath)) });
   }
 
+  async recordConversionResults(
+    packId: string,
+    inputs: Array<{
+      stickerId: string;
+      mode: "icon" | "sticker";
+      stagedPath: string;
+      sizeBytes: number;
+      sha256?: string;
+    }>,
+  ) {
+    if (!inputs.length) return new Map<string, string | undefined>();
+    const saved = await this.mutatePackRecord(packId, async (record, rootPath, changes) => {
+      for (const input of inputs) {
+        const sticker = findStickerOrThrow(record, input.stickerId);
+        const target = path.join(rootPath, "webm", sticker.relativePath);
+        if (!(await fs.stat(input.stagedPath)).isFile()) throw Error("Expected a staged file");
+        changes.push({ source: input.stagedPath, target, replace: true });
+        const sha256 = input.sha256 ?? await sha256ForFile(input.stagedPath);
+        if (!sha256) throw Error("Could not verify staged file");
+        applyConversionResult(record, rootPath, {
+          ...input,
+          sha256,
+          outputFileName: sticker.relativePath,
+        });
+      }
+    });
+    const byId = new Map(saved.stickers.map((item) => [item.id, item.absolutePath]));
+    return new Map(inputs.map((item) => [item.stickerId, byId.get(item.stickerId)]));
+  }
+
   async recordConversionResult(
     packId: string,
     input: {
@@ -227,23 +297,25 @@ export class LibraryService {
       mode: "icon" | "sticker";
       stagedPath: string;
       sizeBytes: number;
+      sha256?: string;
     },
   ) {
-    const saved = await this.mutatePackRecord(packId, async (record, rootPath) => {
-      const sticker = findStickerOrThrow(record, input.stickerId);
-      const target = path.join(rootPath, "webm", sticker.relativePath);
-      await fs.mkdir(path.dirname(target), { recursive: true });
-      await fs.rename(input.stagedPath, target);
-      await applyConversionResult(record, rootPath, { ...input, outputFileName: sticker.relativePath });
+    const paths = await this.recordConversionResults(packId, [input]);
+    return paths.get(input.stickerId);
+  }
+
+  async recordConversionFailures(packId: string, stickerIds: string[]) {
+    if (!stickerIds.length) return;
+    return this.mutatePackRecord(packId, (record) => {
+      const ids = new Set(stickerIds);
+      for (const sticker of record.stickers) {
+        if (ids.has(sticker.id) && sticker.downloadState !== "ready") sticker.downloadState = "failed";
+      }
     });
-    return saved.stickers.find(item => item.id === input.stickerId)?.absolutePath;
   }
 
   async recordConversionFailure(packId: string, stickerId: string) {
-    return this.mutatePackRecord(packId, (record) => {
-      const sticker = findStickerOrThrow(record, stickerId);
-      sticker.downloadState = "failed";
-    });
+    return this.recordConversionFailures(packId, [stickerId]);
   }
 
   async getConversionContext(packId: string, stickerIds: string[]) {
