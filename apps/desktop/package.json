@@ -30,6 +30,7 @@
     "tdl": "^8.1.0"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@sticker-smith/shared": "workspace:*",
     "@tailwindcss/vite": "^4.0.14",
     "@types/node": "^22.13.10",
@@ -43,7 +44,8 @@
     "typescript": "^5.8.2",
     "vite": "^6.2.1",
     "vite-plugin-electron": "^0.29.0",
-    "vitest": "^3.0.8"
+    "vitest": "^3.0.8",
+    "zod": "^3.25.76"
   },
   "build": {
     "appId": "dev.stickersmith.desktop",

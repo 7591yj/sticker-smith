@@ -1,0 +1,376 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import {
+  listStickersSchema,
+  renamePackSchema,
+  reorderStickerSchema,
+  setManyStickerEmojisSchema,
+  stickerIdSchema,
+  telegramShortNameSchema,
+  telegramRequiredEmojiListSchema,
+} from "@sticker-smith/shared";
+import { draftCommands } from "../draftCommands";
+import type { ConverterService } from "../services/converter/service";
+import { validateOutputWithHash } from "../services/converter/validate";
+import { resolveBackendCommand } from "../services/converter/backendResolver";
+import {
+  getPackStickers,
+  validateTelegramPackStickers,
+} from "../services/telegram/pack/updateStickers";
+import { isWithinDirectory } from "../utils/fsUtils";
+import { type ReviewSession, ToolError } from "./session";
+
+const project = listStickersSchema.strict();
+const version = { revision: z.string().min(1) };
+const mutation = { ...version, requestId: z.string().min(1).max(128) };
+const release = project.extend({
+  ...version,
+  shortName: telegramShortNameSchema.optional(),
+});
+type Grant = ReturnType<ReviewSession["grant"]>;
+type Job = {
+  grant: Grant;
+  status: "converting" | "ready" | "failed";
+  stickerIds: string[];
+};
+
+async function result(action: () => Promise<unknown>) {
+  try {
+    return {
+      content: [
+        { type: "text" as const, text: JSON.stringify(await action()) },
+      ],
+    };
+  } catch (error) {
+    // Error text from the filesystem, converter or TDLib must never cross stdio.
+    return {
+      isError: true,
+      content: [
+        {
+          type: "text" as const,
+          text:
+            error instanceof ToolError
+              ? error.message
+              : "Request failed. Check the draft in Sticker Smith.",
+        },
+      ],
+    };
+  }
+}
+
+export function createDraftServer(
+  session: ReviewSession,
+  converter: Pick<ConverterService, "convert">,
+  chooseFiles: (name: string) => Promise<string[]>,
+) {
+  const server = new McpServer({ name: "sticker-smith", version: "1.0.0" });
+  const { library } = session;
+  const commands = draftCommands(library);
+  let choosingFiles = false;
+  const jobs = new Map<string, Job>();
+  const requests = new Map<
+    string,
+    { grant: Grant; key: string; response: Promise<unknown> }
+  >();
+
+  function guard(grant: Grant, expected: string) {
+    return (revision: string) => {
+      session.check(grant);
+      if (revision !== expected)
+        throw new ToolError(
+          "Draft changed. Inspect again and use a new requestId.",
+        );
+    };
+  }
+
+  function once(
+    name: string,
+    input: { packId: string; revision: string; requestId: string },
+    action: (grant: Grant, check: ReturnType<typeof guard>) => Promise<unknown>,
+  ) {
+    return result(async () => {
+      const grant = session.grant(input.packId);
+      const key = JSON.stringify([name, input]);
+      const cached = requests.get(input.requestId);
+      if (cached && (cached.grant !== grant || cached.key !== key))
+        throw new ToolError("requestId already used. Choose a new one.");
+      if (!cached) {
+        if (requests.size >= 2000)
+          throw new ToolError("Session request limit reached.");
+        requests.set(input.requestId, {
+          grant,
+          key,
+          response: action(grant, guard(grant, input.revision)),
+        });
+      }
+      const response = await requests.get(input.requestId)!.response;
+      session.check(grant);
+      return response;
+    });
+  }
+
+  server.registerTool(
+    "list_projects",
+    {
+      description: "List projects shared for this session in the desktop app.",
+      inputSchema: z.object({}).strict(),
+    },
+    () =>
+      result(async () =>
+        (await library.listPacks())
+          .filter((p) => session.shared(p.id))
+          .map((p) => ({
+            packId: p.id,
+            name: p.name,
+            source: p.source,
+            revision: p.updatedAt,
+          })),
+      ),
+  );
+
+  server.registerTool(
+    "inspect_project",
+    {
+      description: "Read draft metadata and the revision required for edits.",
+      inputSchema: project,
+    },
+    ({ packId }) =>
+      result(async () => {
+        const grant = session.grant(packId);
+        const { pack, stickers } = await library.getPack(packId);
+        session.check(grant);
+        return {
+          name: pack.name,
+          source: pack.source,
+          shortName: pack.telegramShortName,
+          revision: pack.updatedAt,
+          coverId: pack.iconStickerId,
+          stickers: stickers.map((s) => ({
+            stickerId: s.id,
+            order: s.order,
+            emojis: s.emojiList,
+            state: s.downloadState ?? "ready",
+          })),
+        };
+      }),
+  );
+
+  server.registerTool(
+    "read_media",
+    {
+      description:
+        "Read one converted WebM as base64 only with separate desktop media permission.",
+      inputSchema: project.extend({ stickerId: stickerIdSchema }),
+    },
+    ({ packId, stickerId }) =>
+      result(async () => {
+        const grant = session.grant(packId);
+        if (grant.access !== "media")
+          throw new ToolError("Media permission required in Sticker Smith.");
+        const details = await library.getPack(packId);
+        const item = details.stickers.find((s) => s.id === stickerId);
+        const root = await fs.realpath(details.pack.rootPath);
+        if (
+          !item?.sha256 ||
+          (item.downloadState && item.downloadState !== "ready")
+        )
+          throw Error();
+        const file = await fs.realpath(item.absolutePath);
+        if (!isWithinDirectory(file, path.join(root, "webm"))) throw Error();
+        const mode =
+          !item.telegram && item.id === details.pack.iconStickerId
+            ? "icon"
+            : "sticker";
+        const output = await validateOutputWithHash(
+          file,
+          mode,
+          await resolveBackendCommand(),
+        );
+        session.check(grant);
+        if (output.sha256 !== item.sha256) throw Error();
+        return {
+          mimeType: "video/webm",
+          data: output.buffer.toString("base64"),
+        };
+      }),
+  );
+
+  server.registerTool(
+    "stage_import",
+    {
+      description:
+        "Ask the creator to select files in Sticker Smith. Start conversion and return a jobId. Reuse requestId for retries.",
+      inputSchema: project.extend(mutation),
+    },
+    (input) =>
+      once("stage_import", input, async (grant, check) => {
+        const { packId } = input;
+        const { pack } = await library.getPack(packId);
+        check(pack.updatedAt);
+        if (choosingFiles)
+          throw new ToolError("Another import is awaiting file selection.");
+        choosingFiles = true;
+        const filePaths = await chooseFiles(pack.name).finally(() => {
+          choosingFiles = false;
+        });
+        if (!filePaths.length) throw new ToolError("No files selected.");
+        const { imported, skipped } = await commands.importFiles(
+          { packId, filePaths },
+          check,
+        );
+        if (!imported.length)
+          throw new ToolError("No supported files selected.");
+        const stickerIds = imported.map((item) => item.id);
+        const jobId = randomUUID();
+        const job: Job = { grant, status: "converting", stickerIds };
+        jobs.set(jobId, job);
+        session.draftChanged(packId);
+        void converter
+          .convert({ packId, stickerIds })
+          .then((details) => {
+            job.status = stickerIds.every((id) =>
+              details.stickers.some(
+                (s) => s.id === id && s.downloadState === "ready",
+              ),
+            )
+              ? "ready"
+              : "failed";
+          })
+          .catch(() => {
+            job.status = "failed";
+          })
+          .finally(() => session.notify(packId));
+        return { jobId, stickerIds, skipped: skipped.length };
+      }),
+  );
+
+  server.registerTool(
+    "check_job",
+    {
+      description:
+        "Check an import. Inspect the project again after completion.",
+      inputSchema: z.object({ jobId: z.string().uuid() }).strict(),
+    },
+    ({ jobId }) =>
+      result(async () => {
+        const job = jobs.get(jobId);
+        if (!job) throw new ToolError("Unknown job.");
+        session.check(job.grant);
+        return { status: job.status, stickerIds: job.stickerIds };
+      }),
+  );
+
+  const edited = (packId: string, revision: string) => {
+    session.draftChanged(packId);
+    return { revision };
+  };
+  server.registerTool(
+    "rename_draft",
+    {
+      description: "Change the local draft title.",
+      inputSchema: renamePackSchema
+        .extend({ ...mutation, name: z.string().trim().min(1).max(64) })
+        .strict(),
+    },
+    (input) =>
+      once("rename_draft", input, async (_, check) =>
+        edited(input.packId, (await commands.rename(input, check)).updatedAt),
+      ),
+  );
+  server.registerTool(
+    "set_emojis",
+    {
+      description: "Set emoji on a batch of draft stickers.",
+      inputSchema: setManyStickerEmojisSchema.extend(mutation).strict(),
+    },
+    (input) =>
+      once("set_emojis", input, async (_, check) =>
+        edited(
+          input.packId,
+          (await commands.setEmojis(input, check)).pack.updatedAt,
+        ),
+      ),
+  );
+  server.registerTool(
+    "reorder_sticker",
+    {
+      description:
+        "Move before another sticker or use null to move to the end.",
+      inputSchema: reorderStickerSchema.extend(mutation).strict(),
+    },
+    (input) =>
+      once("reorder_sticker", input, async (_, check) =>
+        edited(
+          input.packId,
+          (await commands.reorder(input, check)).pack.updatedAt,
+        ),
+      ),
+  );
+
+  async function validate(input: z.infer<typeof release>, grant: Grant) {
+    const check = guard(grant, input.revision);
+    const details = await library.getPack(input.packId);
+    const { pack } = details;
+    check(pack.updatedAt);
+    const target = telegramShortNameSchema.safeParse(
+      input.shortName ?? pack.telegramShortName,
+    );
+    if (!target.success)
+      throw new ToolError("Provide a valid Telegram shortName.");
+    if (
+      pack.source === "telegram" &&
+      (pack.telegram?.format !== "video" ||
+        target.data !== pack.telegram.shortName)
+    )
+      throw new ToolError("Use the existing video set destination.");
+    const missing = getPackStickers(details).filter(
+      (s) => !telegramRequiredEmojiListSchema.safeParse(s.emojiList).success,
+    );
+    if (missing.length)
+      throw new ToolError(
+        "Check emoji for sticker IDs " + missing.map((s) => s.id).join(", "),
+      );
+    try {
+      await validateTelegramPackStickers(details, pack.name);
+    } catch {
+      throw new ToolError(
+        "Check title, sticker count, cover and media in Sticker Smith.",
+      );
+    }
+    check((await library.getPack(input.packId)).pack.updatedAt);
+    return { details, shortName: target.data };
+  }
+  server.registerTool(
+    "validate_draft",
+    {
+      description:
+        "Check local Telegram requirements offline. Supply shortName for a new set.",
+      inputSchema: release,
+    },
+    (input) =>
+      result(async () => {
+        const { shortName } = await validate(
+          input,
+          session.grant(input.packId),
+        );
+        return { valid: true, shortName };
+      }),
+  );
+  server.registerTool(
+    "prepare_release",
+    {
+      description:
+        "Request desktop review of a validated draft. Never uploads. Use a new requestId for a new review.",
+      inputSchema: release.extend(mutation),
+    },
+    (input) =>
+      once("prepare_release", input, async (grant) => {
+        const { details, shortName } = await validate(input, grant);
+        return session.prepare(grant, details, shortName);
+      }),
+  );
+  return server;
+}
