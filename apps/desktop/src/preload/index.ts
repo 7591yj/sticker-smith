@@ -91,6 +91,7 @@ const stickerSmith: StickerSmithApi = {
     list: (): Promise<StickerPack[]> => ipcRenderer.invoke("packs.list"),
     create: (input: { name: string }): Promise<StickerPack> =>
       ipcRenderer.invoke("packs.create", input),
+    createFromFiles: () => ipcRenderer.invoke("packs.createFromFiles"),
     createFromDirectory: (): Promise<StickerPackDetails | null> =>
       ipcRenderer.invoke("packs.createFromDirectory"),
     rename: (input: { packId: string; name: string }): Promise<StickerPack> =>

@@ -18,6 +18,7 @@ import {
   downloadTelegramPackMediaSchema,
   exportStickerFolderSchema,
   fillEmptyEmojisSchema,
+  supportedMediaKinds,
   importDirectorySchema,
   importFilesSchema,
   listStickersSchema,
@@ -85,6 +86,7 @@ function safeHandle<TArgs extends unknown[], TResult>(
         [
           "stickers.exportFolder",
           "conversion.convert",
+          "packs.createFromFiles",
           "packs.createFromDirectory",
           "packs.chooseIcon",
         ].includes(channel)
@@ -109,24 +111,27 @@ function reportSkipped(skipped: string[]) {
   });
 }
 
-async function createPackFromDirectory() {
-  const directoryPath = (
-    await dialog.showOpenDialog({
-      properties: ["openDirectory"],
-    })
-  ).filePaths[0];
-
-  if (!directoryPath) {
-    return null;
-  }
-
-  const pack = await libraryService.createPack({
-    name: path.basename(directoryPath),
-  });
-  const { imported, skipped } = await libraryService.importDirectory(
-    pack.id,
-    directoryPath,
+async function createFromMedia(folder: boolean) {
+  const { filePaths } = await dialog.showOpenDialog(
+    folder
+      ? { properties: ["openDirectory"] }
+      : {
+          properties: ["openFile", "multiSelections"],
+          filters: [
+            { name: "Stickers", extensions: [...supportedMediaKinds, "tif"] },
+          ],
+        },
   );
+  const first = filePaths[0];
+  if (!first) return null;
+  const pack = await libraryService.createPack({
+    name:
+      (folder ? path.basename(first) : path.parse(first).name) ||
+      "Untitled pack",
+  });
+  const { imported, skipped } = folder
+    ? await libraryService.importDirectory(pack.id, first)
+    : await libraryService.importFiles(pack.id, filePaths);
   reportSkipped(skipped);
   if (imported.length)
     return converterService.convert({
@@ -300,7 +305,8 @@ function registerPackIpc() {
   safeHandle("packs.create", async (_event, input: unknown) =>
     libraryService.createPack(createPackSchema.parse(input)),
   );
-  safeHandle("packs.createFromDirectory", createPackFromDirectory);
+  safeHandle("packs.createFromFiles", () => createFromMedia(false));
+  safeHandle("packs.createFromDirectory", () => createFromMedia(true));
   safeHandle("packs.rename", async (_event, input: unknown) =>
     drafts.rename(input),
   );

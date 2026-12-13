@@ -69,6 +69,7 @@ export interface StickerSmithApi {
   packs: {
     list: () => Promise<StickerPack[]>;
     create: (input: { name: string }) => Promise<StickerPack>;
+    createFromFiles: () => Promise<StickerPackDetails | null>;
     createFromDirectory: () => Promise<StickerPackDetails | null>;
     rename: (input: { packId: string; name: string }) => Promise<StickerPack>;
     delete: (input: { packId: string }) => Promise<void>;
