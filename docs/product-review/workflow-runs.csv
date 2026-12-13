@@ -1,0 +1,7 @@
+variant,first_validation_ms,repeat_validation_ms,first_previews_ms,previews_fresh_service_ms
+two-worker,245.2,11,193,190.5
+revised,123.2,2.3,64.3,17.3
+revised,131.5,2.4,70.4,17.3
+two-worker,229.3,10.7,185.1,192.2
+two-worker,226.9,11.3,188.7,187.2
+revised,121.1,2.3,68.2,16.5

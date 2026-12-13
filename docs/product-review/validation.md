@@ -1,6 +1,6 @@
 # Follow-up fixes and validation
 
-12 December 2026 · [Review of 4441727](README.md) · [Recovery instructions](../../README.md#library-and-recovery) · [Converter benchmarks](converter-benchmark.md)
+13 December 2026 · [Review of 4441727](README.md) · [Recovery instructions](../../README.md#library-and-recovery) · [Converter benchmarks](converter-benchmark.md)
 
 ## What changed
 
@@ -8,16 +8,33 @@ The desktop app still uses Electron, React, TDLib and the pinned Python converte
 
 | Area | Behavior to check |
 | --- | --- |
-| Gallery | The grid requests still frames near the viewport and caches up to 256 in memory. Restarting the app regenerates them. Only the active preview plays. Hover or focus briefly, use Space for manual playback and move away to stop. Reduced motion suppresses automatic playback. |
-| Library | The pack list caches summaries by file metadata. A selected ID resolves directly to its known folder and rereads the manifest. Unreadable folders are reported and retained. The first beta-format edit keeps a permanent metadata copy. |
-| Import | Both entry points preserve sources. WebM that passes validation can bypass encoding. Each job shares at most two Python processes and stages outputs before committing them under the pack lock. Retry failed outputs with **Repair media**. The progress denominator survives the 50-event history limit. |
+| Gallery | The grid requests still frames near the viewport and caches up to 1,024 in memory. A disk cache survives restarts and trims to 1,024 entries on first use and every 64 writes. Only the active preview plays. Hover or focus briefly, use Space for manual playback and move away to stop. Reduced motion suppresses automatic playback. |
+| Library | The pack list caches summaries by file metadata. A known ID resolves directly to its folder. A file change invalidates the cached manifest. Unreadable folders are reported and retained. The first beta-format edit keeps a permanent metadata copy. |
+| Import | Both entry points preserve sources. WebM that passes validation can bypass encoding. One Python worker handles up to eight conversions and limits large or unknown inputs to two. The app stages outputs and flushes results under the pack lock every 24 items or about 250 ms. Retry failed outputs with **Repair media**. The progress denominator survives the 50-event history limit. |
 | Export and upload | Check the file, byte count, WebM header, VP9 video, stream count, dimensions, frame rate, duration, decoded frames and recorded hash. Export only current members. Validate the entire pack and all required emoji before remote writes. |
 | Telegram sync | Continue short pages, stop repeated pages, reject malformed results and preserve local packs absent from the inventory. Skip drafts on sync and archive by account on logout. Include set-level emoji and use file identity instead of list position as a fallback. |
 | Telegram update | Compare known identities, title, order and emoji against the server. Only previously recorded user removals can delete remote stickers. Recheck after structural changes, checkpoint confirmed progress and require the expected draft revision before refreshing the mirror. |
 | Telegram publication | Send all stickers in [one set creation request](https://core.telegram.org/tdlib/docs/classtd_1_1td__api_1_1create_new_sticker_set.html). Save the returned ID and content signature before setting a cover. Re-read the set and check the name, title, count and emoji sequence on retry. |
 | Account storage | New Telegram connections require an OS keychain or protected Electron storage. Existing legacy records remain readable. Local projects work without Telegram. |
 
+## Validation and preview measurements
+
+[Raw runs](workflow-runs.csv) compare the earlier two-worker desktop build with the revised services. Both made real decoding checks. The revised validator feeds libvpx the bytes it hashed and shares successful checks by SHA-256 and conversion mode. An intermediate version that only inspected WebM headers accepted corrupt frames and is excluded.
+
+| 48 distinct WebM clips | Earlier build | Revised services |
+| --- | ---: | ---: |
+| First validation | 229.3 ms | 123.2 ms |
+| Repeat validation | 11.0 ms | 2.3 ms |
+| First preview load | 188.7 ms | 68.2 ms |
+| Preview load with fresh service | 190.5 ms | 17.3 ms |
+
+Medians of three local runs with 512 × 288 VP9 test clips, 12 frames each at 30 fps. Each run started with an empty cache. The final column of the CSV measures a fresh module instance using the same cache directory. These are service calls, excluding the time to launch Electron or paint the gallery.
+
+An eight-job stress test used the same 26 KiB 4K H.264 clip for each task. Scheduling by compressed size allowed all eight decodes and peaked at 1,626 MiB of summed FFmpeg RSS in one run. The revised worker limited this to two concurrent decodes and peaked at 244, 242 and 242 MiB in three runs. Sampling every 8 ms excludes Python, FFprobe and Electron.
+
 ## Production measurements
+
+The following gallery and library measurements cover the initial playback and indexing changes, before the final cache and batching revisions.
 
 On the M2 Pro macOS fixture, three fresh processes with 120 generated stickers each gave these medians.
 
@@ -36,8 +53,10 @@ In the 250-pack metadata fixture the last pack took 0.8 ms at the median and 0.9
 
 ## Packaged converter
 
-The converter now uses FFmpeg 9.0.2, libvpx VP9 with `-cpu-used 4` and a
-PyInstaller directory bundle. Covers fit inside a transparent 100 × 100
+The installer measurements below used FFmpeg 9.0.2, libvpx VP9 with
+`-cpu-used 4` and a PyInstaller directory bundle. The later converter
+revision uses `-cpu-used 8` for the first pass and 4 for a size retry.
+The installer results predate this revision. Covers fit inside a transparent 100 × 100
 canvas. VP8 and VP9 inputs use libvpx to retain alpha, including during a size
 retry. A failed size retry reports failure. If an animation-capable input
 produces a single frame, the desktop validator checks the first two source
@@ -116,11 +135,12 @@ node docs/product-review/measure.cjs 3 --live
 node docs/product-review/measure.cjs 1 --library
 ```
 
-The production build and lint passed. The test runs passed with both the development and bundled converter, with 89 desktop tests and 13 shared tests in each run. All 44 Python tests passed separately.
+The earlier installer check passed 89 desktop, 13 shared and 44 Python tests. The later combined branch was checked separately with the packaged backend and simulated Telegram responses.
 
 ## Release boundaries
 
 - Real generated files exercised conversion, validation, still extraction, byte-for-byte source retention, WebM reuse, repair and export. The tests also cover silent versus audio-bearing media, size, duration, dimensions, corruption and an interrupted worker result. Visual loop and transparency quality still need human review.
+- A failed batch write rolls back file changes. A forced process exit during replacement can leave backups next to the outputs. Check those files against the saved manifest before retrying.
 - The Telegram tests simulate responses. They cover short pages, missing and changed stickers, account restoration, lost removal acknowledgement, interrupted additions and an interrupted cover. A real disposable account and set are still needed to verify TDLib, server normalization, covers, retention of the public link and resume behavior end to end.
 - There is no distributed transaction with Telegram. If creation succeeds but the response is lost before a receipt exists, check the owned sets first. On an ambiguous addition or divergent remote state, the app keeps the draft and stops. It cannot automatically merge the two versions. A lost cover acknowledgement can require setting the same cover again.
 - The release workflow runs media tests against the backend inside the packaged app. Developer ID signing, notarization, first launch on macOS 26, Windows installation and upgrades on other machines remain unverified.
