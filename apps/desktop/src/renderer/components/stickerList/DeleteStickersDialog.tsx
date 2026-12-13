@@ -10,10 +10,12 @@ import { formatCountLabel } from "../browserStyles";
 
 export function DeleteStickersDialog({
   stickerIds,
+  remoteCount,
   onClose,
   onConfirm,
 }: {
   stickerIds: string[] | null;
+  remoteCount: number;
   onClose: () => void;
   onConfirm: (stickerIds: string[]) => Promise<void>;
 }) {
@@ -43,7 +45,9 @@ export function DeleteStickersDialog({
       </DialogTitle>
       <DialogContent sx={{ pt: "8px !important" }}>
         <DialogContentText>
-          This removes the selected sticker file from the pack.
+          {remoteCount
+            ? `Updating this pack will also remove ${formatCountLabel(remoteCount, "sticker")} from Telegram. Until then, only your local draft changes.`
+            : "This removes the selection from the local pack."}
         </DialogContentText>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
