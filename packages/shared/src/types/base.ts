@@ -57,6 +57,10 @@ export interface TelegramPackSummary {
   lastSyncedAt: string | null;
   lastSyncError: string | null;
   publishedFromLocalPackId: string | null;
+  pendingRemovals?: TelegramStickerMetadata[];
+  baselineTitle?: string;
+  dirty?: boolean;
+  coverChanged?: boolean;
 }
 
 export interface TelegramStickerMetadata {
@@ -88,6 +92,8 @@ export interface StickerItem {
   order: number;
   relativePath: string;
   absolutePath: string;
+  sourceRelativePath?: string;
+  pendingIcon?: boolean;
   originalFileName: string | null;
   emojiList: string[];
   sizeBytes: number;

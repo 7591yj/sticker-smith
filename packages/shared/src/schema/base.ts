@@ -83,6 +83,10 @@ export const telegramPackSummarySchema = z
     lastSyncedAt: z.string().nullable(),
     lastSyncError: z.string().nullable(),
     publishedFromLocalPackId: z.string().nullable(),
+    dirty: z.boolean().optional(),
+    coverChanged: z.boolean().optional(),
+    baselineTitle: z.string().optional(),
+    pendingRemovals: z.array(telegramStickerMetadataSchema).optional(),
   })
   .strict();
 
@@ -95,6 +99,8 @@ export const stickerItemSchema = z
       .string()
       .min(1)
       .regex(/\.webm$/i),
+    sourceRelativePath: z.string().min(1).optional(),
+    pendingIcon: z.boolean().optional(),
     originalFileName: z.string().min(1).nullable(),
     emojiList: storedEmojiListSchema,
     sizeBytes: z.number().int().nonnegative(),

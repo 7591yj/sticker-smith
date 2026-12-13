@@ -200,7 +200,22 @@ function registerTelegramIpc() {
 }
 
 function registerPackIpc() {
-  safeHandle("packs.list", async () => libraryService.listPacks());
+  const reported = new Set<string>();
+  safeHandle("packs.list", async () => {
+    const packs = await libraryService.listPacks();
+    const folders = libraryService
+      .recoveryFolders()
+      .filter((folder) => !reported.has(folder));
+    if (folders.length) {
+      folders.forEach((folder) => reported.add(folder));
+      void dialog.showMessageBox({
+        type: "warning",
+        message: "Some packs could not be opened",
+        detail: `The original files are intact. Check pack.json and its backup or open these folders with a compatible version.\n\n${folders.join("\n")}`,
+      });
+    }
+    return packs;
+  });
   safeHandle("packs.get", async (_event, input: { packId: string }) =>
     libraryService.getPack(input.packId),
   );

@@ -10,23 +10,24 @@ import type {
 import { stickerPackRecordSchema } from "@sticker-smith/shared";
 
 import type { SettingsService } from "../settingsService";
+import { hasWebmHeader } from "../converter/webmHeader";
 import { sortPackRecord } from "./normalizer";
-import { pathExists } from "../../utils/fsUtils";
-import { nowIso } from "../../utils/timeUtils";
+import { isWithinDirectory, pathExists } from "../../utils/fsUtils";
 
 export function resolvePackPaths(rootPath: string) {
   return {
     packFilePath: path.join(rootPath, "pack.json"),
     outputRoot: path.join(rootPath, "webm"),
+    sourceRoot: path.join(rootPath, "source"),
   };
 }
 
-function isJsonParseError(error: unknown) {
-  return error instanceof SyntaxError;
-}
-
-function isMissingPathError(error: unknown) {
-  return (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
+function readJson(text: string) {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
 }
 
 function findIconSticker(record: StickerPackRecord) {
@@ -83,13 +84,68 @@ export function hydratePackDetails(
   };
 }
 
+async function fileStamp(filePath: string): Promise<string | null> {
+  try {
+    const stat = await fs.stat(filePath, { bigint: true });
+    return `${stat.ino}:${stat.ctimeNs}:${stat.mtimeNs}:${stat.size}`;
+  } catch {
+    return null;
+  }
+}
+
+type IndexEntry = {
+  pack: StickerPack;
+  record: StickerPackRecord;
+  stamp?: string;
+  canBackUpPrimary: boolean;
+};
+
 export class PackRepository {
-  private readonly packMutationQueues = new Map<string, Promise<void>>();
+  // A folder is the stable key. IDs and Telegram links can change on disk.
+  private readonly index = new Map<string, IndexEntry>();
+  private readonly idToRoot = new Map<string, string>();
+  private readonly telegramIdToRoot = new Map<string, string>();
+  private readonly unreadable = new Set<string>();
+  private readonly packMutationQueues = new Map<string, Promise<unknown>>();
+  private readyRoot: string | null = null;
 
   constructor(private readonly settingsService: SettingsService) {}
 
   async ensureReady() {
+    const root = this.settingsService.getLibraryRoot();
+    if (this.readyRoot === root) return;
     await this.settingsService.ensureLibrary();
+    this.readyRoot = root;
+  }
+
+  private setIndexEntry(rootPath: string, entry: IndexEntry) {
+    const previous = this.index.get(rootPath);
+    if (previous) {
+      if (this.idToRoot.get(previous.pack.id) === rootPath) {
+        this.idToRoot.delete(previous.pack.id);
+      }
+      const prevTgId = previous.pack.telegram?.stickerSetId;
+      if (prevTgId && this.telegramIdToRoot.get(prevTgId) === rootPath) {
+        this.telegramIdToRoot.delete(prevTgId);
+      }
+    }
+    this.index.set(rootPath, entry);
+    this.idToRoot.set(entry.pack.id, rootPath);
+    const tgId = entry.pack.telegram?.stickerSetId;
+    if (tgId) this.telegramIdToRoot.set(tgId, rootPath);
+  }
+
+  private deleteIndexEntry(rootPath: string) {
+    const previous = this.index.get(rootPath);
+    if (!previous) return;
+    if (this.idToRoot.get(previous.pack.id) === rootPath) {
+      this.idToRoot.delete(previous.pack.id);
+    }
+    const prevTgId = previous.pack.telegram?.stickerSetId;
+    if (prevTgId && this.telegramIdToRoot.get(prevTgId) === rootPath) {
+      this.telegramIdToRoot.delete(prevTgId);
+    }
+    this.index.delete(rootPath);
   }
 
   getPacksRoot() {
@@ -101,149 +157,300 @@ export class PackRepository {
     await fs.mkdir(outputRoot, { recursive: true });
   }
 
-  async readPackRecordFromRoot(rootPath: string): Promise<StickerPackRecord> {
+  private async readPackRecordWithMeta(rootPath: string): Promise<{
+    record: StickerPackRecord;
+    canBackUpPrimary: boolean;
+  }> {
     const { packFilePath } = resolvePackPaths(rootPath);
     const backupFilePath = `${packFilePath}.bak`;
-    try {
-      const raw = await fs.readFile(packFilePath, "utf8");
-      return stickerPackRecordSchema.parse(JSON.parse(raw));
-    } catch (error) {
-      if (!isJsonParseError(error) || !(await pathExists(backupFilePath))) {
-        throw error;
-      }
-      const raw = await fs.readFile(backupFilePath, "utf8");
-      const record = stickerPackRecordSchema.parse(JSON.parse(raw));
-      await this.writePackRecord(rootPath, record);
-      return record;
+    const raw = readJson(await fs.readFile(packFilePath, "utf8"));
+    const source =
+      raw === undefined
+        ? JSON.parse(await fs.readFile(backupFilePath, "utf8"))
+        : raw;
+    // A cached recovery record describes the backup, never the malformed primary.
+    const canBackUpPrimary = raw !== undefined;
+    const record = stickerPackRecordSchema.parse(source);
+    if (
+      new Set(record.stickers.map((item) => item.id)).size !==
+        record.stickers.length ||
+      record.stickers.some((item) => item.packId !== record.id)
+    )
+      throw Error("Invalid sticker membership");
+    const { outputRoot, sourceRoot } = resolvePackPaths(rootPath);
+    for (const sticker of record.stickers) {
+      if (
+        !isWithinDirectory(
+          path.resolve(outputRoot, sticker.relativePath),
+          outputRoot,
+        ) ||
+        (sticker.sourceRelativePath &&
+          !isWithinDirectory(
+            path.resolve(sourceRoot, sticker.sourceRelativePath),
+            sourceRoot,
+          ))
+      )
+        throw new Error("Invalid media location");
     }
+    return { record, canBackUpPrimary };
+  }
+
+  async readPackRecordFromRoot(rootPath: string): Promise<StickerPackRecord> {
+    return (await this.readPackRecordWithMeta(rootPath)).record;
   }
 
   async writePackRecord(rootPath: string, record: StickerPackRecord) {
     sortPackRecord(record);
     record.schemaVersion = 4;
-    record.updatedAt = nowIso();
+    record.updatedAt = new Date(
+      Math.max(Date.now(), (Date.parse(record.updatedAt) || 0) + 1),
+    ).toISOString();
     await this.ensurePackDirectories(rootPath);
     const { packFilePath } = resolvePackPaths(rootPath);
     const tempFilePath = `${packFilePath}.${process.pid}.${randomUUID()}.tmp`;
     const backupFilePath = `${packFilePath}.bak`;
-    const persistentRecord: StickerPackRecord = {
-      schemaVersion: 4,
-      id: record.id,
-      source: record.source,
-      name: record.name,
-      slug: record.slug,
-      iconStickerId: record.iconStickerId,
-      telegramShortName: record.telegramShortName,
-      telegram: record.telegram,
-      createdAt: record.createdAt,
-      updatedAt: record.updatedAt,
-      stickers: record.stickers,
-    };
-    const serialized = JSON.stringify(persistentRecord, null, 2);
-    if (await pathExists(packFilePath)) {
-      await fs.copyFile(packFilePath, backupFilePath);
+    const serialized = JSON.stringify(record, null, 2);
+    const existingStamp = await fileStamp(packFilePath);
+    if (existingStamp) {
+      const cached = this.index.get(rootPath);
+      const canBackUpPrimary =
+        cached?.stamp === existingStamp
+          ? cached.canBackUpPrimary
+          : readJson(await fs.readFile(packFilePath, "utf8")) !== undefined;
+      if (canBackUpPrimary) await fs.copyFile(packFilePath, backupFilePath);
     }
+    let renamed = false;
     try {
       await fs.writeFile(tempFilePath, serialized);
       await fs.rename(tempFilePath, packFilePath);
+      renamed = true;
+      const nextStamp = (await fileStamp(packFilePath)) ?? undefined;
+      this.setIndexEntry(rootPath, {
+        pack: buildStickerPack(record, rootPath),
+        record: structuredClone(record),
+        stamp: nextStamp,
+        canBackUpPrimary: true,
+      });
+      this.unreadable.delete(rootPath);
     } finally {
-      await fs.rm(tempFilePath, { force: true });
+      if (!renamed) await fs.rm(tempFilePath, { force: true });
     }
   }
 
-  async withPackMutationLock<T>(packKey: string, action: () => Promise<T>): Promise<T> {
+  async withPackMutationLock<T>(
+    packKey: string,
+    action: () => Promise<T>,
+  ): Promise<T> {
     const previous = this.packMutationQueues.get(packKey) ?? Promise.resolve();
-    let release: () => void = () => undefined;
-    const current = new Promise<void>((resolve) => { release = resolve; });
-    this.packMutationQueues.set(packKey, previous.then(() => current));
-    await previous;
+    const next = previous.then(action, action);
+    this.packMutationQueues.set(packKey, next);
     try {
-      return await action();
+      return await next;
     } finally {
-      release();
-      if (this.packMutationQueues.get(packKey) === current) this.packMutationQueues.delete(packKey);
+      if (this.packMutationQueues.get(packKey) === next)
+        this.packMutationQueues.delete(packKey);
     }
   }
 
-  async handleUnreadablePackRoot(entryName: string, rootPath: string, error: unknown) {
-    if (entryName.startsWith("telegram-")) {
-      await fs.rm(rootPath, { recursive: true, force: true });
-      return;
-    }
-    console.warn("Skipping unreadable pack directory", { rootPath, error });
-  }
-
-  async tryReadPackRecordFromEntry(entryName: string, rootPath: string): Promise<StickerPackRecord | null> {
+  private async readEntry(rootPath: string, knownStamp?: string | null) {
     try {
-      return await this.readPackRecordFromRoot(rootPath);
+      const stamp =
+        knownStamp !== undefined
+          ? (knownStamp ?? undefined)
+          : ((await fileStamp(resolvePackPaths(rootPath).packFilePath)) ??
+            undefined);
+      const cached = this.index.get(rootPath);
+      if (stamp && cached?.stamp === stamp) {
+        return {
+          record: cached.record,
+          rootPath,
+          pack: cached.pack,
+        };
+      }
+      const { record, canBackUpPrimary } = await this.readPackRecordWithMeta(rootPath);
+      const pack = buildStickerPack(record, rootPath);
+      this.setIndexEntry(rootPath, { pack, record, stamp, canBackUpPrimary });
+      this.unreadable.delete(rootPath);
+      return { record, rootPath, pack };
     } catch (error) {
-      if (!isMissingPathError(error) && !isJsonParseError(error)) throw error;
-      await this.handleUnreadablePackRoot(entryName, rootPath, error);
+      this.deleteIndexEntry(rootPath);
+      if (!this.unreadable.has(rootPath))
+        console.warn("Cannot read pack. Files were left intact.", {
+          rootPath,
+          error,
+        });
+      this.unreadable.add(rootPath);
       return null;
     }
   }
 
-  async deleteStickerFilesIfUnreferenced(record: StickerPackRecord, rootPath: string, relativePaths: string[]) {
-    const { outputRoot } = resolvePackPaths(rootPath);
-    await Promise.all(relativePaths.map(async (relativePath) => {
-      if (record.stickers.some((sticker) => sticker.relativePath === relativePath)) return;
-      if (record.telegram?.thumbnailPath === path.join(outputRoot, relativePath)) return;
-      await fs.rm(path.join(outputRoot, relativePath), { force: true });
-    }));
+  recoveryFolders() {
+    return [...this.unreadable];
   }
 
-  async findPackRecord(
-    predicate: (record: StickerPackRecord) => boolean,
-  ): Promise<{ record: StickerPackRecord; rootPath: string } | null> {
+  async archive(packId: string, accountId?: number) {
+    return this.withPackMutationLock(packId, async () => {
+      const { rootPath } = await this.readPackRecordById(packId);
+      const target = path.join(
+        this.settingsService.getLibraryRoot(),
+        accountId ? `telegram/drafts/${accountId}` : "trash",
+      );
+      await fs.mkdir(target, { recursive: true });
+      const destination = path.join(
+        target,
+        accountId
+          ? path.basename(rootPath)
+          : `${path.basename(rootPath)}-${randomUUID()}`,
+      );
+      if (await pathExists(destination))
+        throw Error(
+          "An archived draft already exists. Both copies were retained.",
+        );
+      await fs.rename(rootPath, destination);
+      this.deleteIndexEntry(rootPath);
+    });
+  }
+
+  async restoreTelegramDrafts(accountId: number) {
     await this.ensureReady();
-    const entries = await fs.readdir(this.getPacksRoot(), { withFileTypes: true });
-    for (const entry of entries) {
+    const archive = path.join(
+      this.settingsService.getLibraryRoot(),
+      "telegram",
+      "drafts",
+      String(accountId),
+    );
+    if (!(await pathExists(archive))) return;
+    for (const entry of await fs.readdir(archive, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
-      const rootPath = path.join(this.getPacksRoot(), entry.name);
-      const record = await this.tryReadPackRecordFromEntry(entry.name, rootPath);
-      if (record && predicate(record)) return { record, rootPath };
+      const target = path.join(this.getPacksRoot(), entry.name);
+      if (!(await pathExists(target)))
+        await fs.rename(path.join(archive, entry.name), target);
     }
-    return null;
+  }
+
+  async deleteStickerFilesIfUnreferenced(
+    record: StickerPackRecord,
+    rootPath: string,
+    relativePaths: string[],
+  ) {
+    const { outputRoot } = resolvePackPaths(rootPath);
+    await Promise.all(
+      relativePaths.map(async (relativePath) => {
+        if (
+          record.stickers.some(
+            (sticker) => sticker.relativePath === relativePath,
+          )
+        )
+          return;
+        if (
+          record.telegram?.thumbnailPath === path.join(outputRoot, relativePath)
+        )
+          return;
+        await fs.rm(path.join(outputRoot, relativePath), { force: true });
+      }),
+    );
+  }
+
+  private async loadVerifiedRoot(
+    rootPath: string | undefined,
+    predicate: (pack: StickerPack) => boolean,
+  ) {
+    if (!rootPath) return null;
+    const entry = await this.readEntry(rootPath);
+    if (!entry || !predicate(entry.pack)) return null;
+    return {
+      record: structuredClone(entry.record),
+      rootPath: entry.rootPath,
+    };
+  }
+
+  private async findPack(
+    rootHint: string | undefined,
+    predicate: (pack: StickerPack) => boolean,
+  ) {
+    const direct = await this.loadVerifiedRoot(rootHint, predicate);
+    if (direct) return direct;
+    const match = (await this.listPacks()).find(predicate);
+    return this.loadVerifiedRoot(match?.rootPath, predicate);
   }
 
   async readPackRecordById(packId: string) {
-    const match = await this.findPackRecord((record) => record.id === packId);
-    if (match) return match;
-    throw new Error(`Pack not found: ${packId}`);
+    const match = await this.findPack(
+      this.idToRoot.get(packId),
+      (pack) => pack.id === packId,
+    );
+    if (!match) throw new Error(`Pack not found: ${packId}`);
+    return match;
   }
 
-  async listPacks(): Promise<StickerPack[]> {
+  findPackByTelegramStickerSetId(stickerSetId: string) {
+    return this.findPack(
+      this.telegramIdToRoot.get(stickerSetId),
+      (pack) => pack.telegram?.stickerSetId === stickerSetId,
+    );
+  }
+
+  async listPacks() {
     await this.ensureReady();
-    const entries = await fs.readdir(this.getPacksRoot(), { withFileTypes: true });
-    const packs = await Promise.all(entries.filter((entry) => entry.isDirectory()).map(async (entry) => {
-      const rootPath = path.join(this.getPacksRoot(), entry.name);
-      const record = await this.tryReadPackRecordFromEntry(entry.name, rootPath);
-      return record ? buildStickerPack(record, rootPath) : null;
-    }));
-    return packs.filter((pack): pack is StickerPack => pack !== null).sort((left, right) => left.name.localeCompare(right.name));
+    let entries;
+    try {
+      entries = await fs.readdir(this.getPacksRoot(), {
+        withFileTypes: true,
+      });
+    } catch {
+      this.readyRoot = null;
+      await this.ensureReady();
+      entries = await fs.readdir(this.getPacksRoot(), {
+        withFileTypes: true,
+      });
+    }
+    const packsRoot = this.getPacksRoot();
+    const roots = new Set<string>();
+    for (const entry of entries) {
+      if (entry.isDirectory()) roots.add(path.join(packsRoot, entry.name));
+    }
+    for (const root of [...this.index.keys()])
+      if (!roots.has(root)) this.deleteIndexEntry(root);
+    for (const root of [...this.unreadable])
+      if (!roots.has(root)) this.unreadable.delete(root);
+
+    const packs = await Promise.all(
+      [...roots].map(async (root) => {
+        const stamp = await fileStamp(resolvePackPaths(root).packFilePath);
+        const cached = this.index.get(root);
+        if (stamp && cached?.stamp === stamp) return cached.pack;
+        return (await this.readEntry(root, stamp))?.pack;
+      }),
+    );
+    return structuredClone(packs)
+      .filter((pack): pack is StickerPack => pack !== undefined)
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   async getPack(packId: string): Promise<StickerPackDetails> {
     const { record, rootPath } = await this.readPackRecordById(packId);
-    return hydratePackDetails(record, rootPath);
-  }
-
-  async listPackRecords(): Promise<{ record: StickerPackRecord; rootPath: string }[]> {
-    await this.ensureReady();
-    const entries = await fs.readdir(this.getPacksRoot(), { withFileTypes: true });
-    const results = await Promise.all(
-      entries
-        .filter((entry) => entry.isDirectory())
-        .map(async (entry) => {
-          const rootPath = path.join(this.getPacksRoot(), entry.name);
-          const record = await this.tryReadPackRecordFromEntry(entry.name, rootPath);
-          return record ? { record, rootPath } : null;
-        }),
-    );
-    return results.filter((r): r is { record: StickerPackRecord; rootPath: string } => r !== null);
-  }
-
-  async findPackByTelegramStickerSetId(stickerSetId: string) {
-    return this.findPackRecord((record) => record.telegram?.stickerSetId === stickerSetId);
+    const details = hydratePackDetails(record, rootPath);
+    const checks: Promise<void>[] = [];
+    for (const item of details.stickers) {
+      if (item.downloadState && item.downloadState !== "ready") continue;
+      checks.push(
+        (async () => {
+          const stat = await fs.stat(item.absolutePath).catch(() => null);
+          if (!stat?.isFile()) {
+            item.downloadState = "missing";
+            return;
+          }
+          if (!item.sha256 || item.sizeBytes !== stat.size) {
+            item.downloadState = "failed";
+            return;
+          }
+          if (item.telegram || item.sourceRelativePath) return;
+          if (!(await hasWebmHeader(item.absolutePath).catch(() => false)))
+            item.downloadState = "failed";
+        })(),
+      );
+    }
+    if (checks.length) await Promise.all(checks);
+    return details;
   }
 }

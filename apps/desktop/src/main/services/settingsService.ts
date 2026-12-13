@@ -24,8 +24,11 @@ function resolveDefaultLibraryRoot() {
 }
 
 export class SettingsService {
-  private readonly root = resolveDefaultLibraryRoot();
-  private readonly configPath = path.join(this.root, "config.json");
+  constructor(private readonly root = resolveDefaultLibraryRoot()) {}
+
+  private get configPath() {
+    return path.join(this.root, "config.json");
+  }
 
   async ensureLibrary() {
     await fs.mkdir(path.join(this.root, "packs"), { recursive: true });
