@@ -428,8 +428,29 @@ mediaTest(
     vi.spyOn(retry.client, "getOwnedStickerSets").mockResolvedValue([remote]);
     vi.spyOn(retry.client, "getStickerSet").mockResolvedValue(remote);
     const create = vi.spyOn(retry.client, "createNewStickerSet");
+    const download = vi.spyOn(retry.client, "downloadFile");
+    const media = {
+      fileId: "remote-1",
+      fileUniqueId: "1",
+      numericFileId: 1,
+      localPath: file,
+      isDownloaded: true,
+      size: 1,
+      downloadedSize: 1,
+    };
+    download.mockResolvedValueOnce({
+      ...media,
+      localPath: generate("other.webm", "-t", "0.5", "-c:v", "libvpx-vp9"),
+    });
     await retry.syncService.syncOwnedPacks();
+    await expect(publishLocalPack(retry.mutations, input)).rejects.toThrow(
+      /media/i,
+    );
+    expect((await reopened.getPack(packId)).pack.telegram).toBeUndefined();
+    expect((await reopened.getPack(packId)).pack.publication).toBeDefined();
+    download.mockResolvedValue(media);
     await publishLocalPack(retry.mutations, input);
+    expect(download).toHaveBeenCalledTimes(2);
     expect(create).not.toHaveBeenCalled();
     expect(await reopened.listPacks()).toHaveLength(1);
     expect((await reopened.getPack(packId)).pack.telegram?.stickerSetId).toBe(
@@ -489,6 +510,23 @@ mediaTest(
       downloadedSize: 1,
     });
     const secondAdd = vi.spyOn(retry.client, "addStickerToSet");
+    const phoneFile = generate("phone.webm", "-t", "0.2", "-c:v", "libvpx-vp9");
+    const withPhoneEdit = remoteSet(["1", "3", "2"]);
+    vi.mocked(retry.client.getStickerSet).mockResolvedValueOnce(withPhoneEdit);
+    vi.mocked(retry.client.downloadFile).mockResolvedValueOnce({
+      fileId: "remote-3",
+      fileUniqueId: "3",
+      numericFileId: 3,
+      localPath: phoneFile,
+      isDownloaded: true,
+      size: 1,
+      downloadedSize: 1,
+    });
+    const combined = await loadReview(retry.mutations, packId);
+    expect(
+      combined.review.rows.filter((row) => row.conflict).map((row) => row.key),
+    ).toEqual(["new:3"]);
+    expect(combined.details.stickers[1]?.telegram?.stickerId).toBe("2");
     const { review } = await loadReview(retry.mutations, packId);
     expect(review.rows.every((row) => !row.conflict)).toBe(true);
     await updateTelegramPack(retry.mutations, { packId, review });

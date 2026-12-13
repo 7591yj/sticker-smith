@@ -514,6 +514,30 @@ mediaTest(
     );
     await expect(opened.inspect(fresh.planId)).rejects.toThrow(/not confirmed/);
     expect(f.create).toHaveBeenCalledTimes(1);
+
+    // A verified desktop recovery must also unblock future agent reviews.
+    opened.close();
+    vi.spyOn(f.tdlibService, "getOwnedStickerSets").mockResolvedValue([
+      f.remote,
+    ]);
+    vi.spyOn(f.tdlibService, "downloadFile").mockResolvedValue({
+      fileId: "remote-1",
+      fileUniqueId: "1",
+      numericFileId: 1,
+      localPath: f.file,
+      isDownloaded: true,
+      size: 1,
+      downloadedSize: 1,
+    });
+    await f.telegram.publishLocalPack({
+      packId: f.packId,
+      title: "Sample",
+      shortName: "sample_pack",
+    });
+    const recovered = await f.library.getPack(f.packId);
+    const next = await f.telegram.inspectRelease(recovered, "sample_pack");
+    expect(next.view.operation).toBe("Update");
+    expect(f.create).toHaveBeenCalledTimes(1);
   },
 );
 
