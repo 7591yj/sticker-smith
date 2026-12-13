@@ -22,12 +22,11 @@ interface StatusTextOptions extends ConversionSummary {
 }
 
 function summarizeConversion(events: ConversionJobEvent[]): ConversionSummary {
-  const jobStarted = events.find((e) => e.type === "job_started");
-  const completedCount = events.filter(
-    (e) => e.type === "sticker_completed",
-  ).length;
-  const failedCount = events.filter((e) => e.type === "sticker_failed").length;
-  const totalCount = jobStarted?.taskCount ?? 0;
+  const {
+    successCount: completedCount = 0,
+    failureCount: failedCount = 0,
+    taskCount: totalCount = 0,
+  } = events[0] ?? {};
   const progress =
     totalCount > 0 ? ((completedCount + failedCount) / totalCount) * 100 : 0;
 
@@ -38,7 +37,7 @@ function getFinishedStatusText(
   latest: ConversionJobEvent,
   failedCount: number,
 ): string {
-  const successCount = "successCount" in latest ? latest.successCount : undefined;
+  const { successCount } = latest;
   return `Done ・ ${successCount ?? 0} sticker${successCount === 1 ? "" : "s"} added${failedCount > 0 ? `, ${failedCount} failed` : ""}`;
 }
 
@@ -53,7 +52,6 @@ function getStatusText({
     case "job_started":
       return `Converting ${totalCount} file${totalCount !== 1 ? "s" : ""}…`;
     case "sticker_started":
-      return `${completedCount + 1} / ${totalCount}`;
     case "sticker_completed":
     case "sticker_failed":
       return `${completedCount + failedCount} / ${totalCount}`;

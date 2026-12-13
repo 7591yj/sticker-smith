@@ -1,0 +1,286 @@
+// @vitest-environment node
+import fs from "node:fs/promises";
+import path from "node:path";
+import { expect, it, vi } from "vitest";
+import { createTestLibrary, tags, mediaTest } from "./testLibrary";
+import type { ConversionJobEvent } from "@sticker-smith/shared";
+import { ShellService } from "../src/main/services/shellService";
+import * as backend from "../src/main/services/converter/backendProcess";
+import { ConverterService } from "../src/main/services/converter/service";
+import { validatePackFiles } from "../src/main/services/converter/validate";
+import { appendConversionEvent } from "../src/renderer/hooks/useConversionState";
+
+it("keeps monotonic job totals beyond the history limit and ignores a late completion", () => {
+  let history: ConversionJobEvent[] = [];
+  const jobId = "a";
+  history = appendConversionEvent(history, {
+    jobId,
+    type: "job_started",
+    taskCount: 120,
+  });
+  for (let n = 1; n <= 120; n++) {
+    history = appendConversionEvent(history, {
+      jobId,
+      type: "sticker_started",
+    });
+    history = appendConversionEvent(history, {
+      jobId,
+      type: n % 2 ? "sticker_completed" : "sticker_failed",
+    });
+    const event = history[0]!;
+    expect(event.taskCount).toBe(120);
+    expect(event.successCount! + event.failureCount!).toBe(n);
+  }
+  expect(history).toHaveLength(50);
+  history = appendConversionEvent(history, {
+    jobId: "b",
+    type: "job_started",
+    taskCount: 2,
+  });
+  expect(
+    appendConversionEvent(history, { jobId, type: "job_finished" }),
+  ).toEqual([{ jobId: "b", type: "job_started", taskCount: 2 }]);
+});
+
+mediaTest(
+  "converts PNG and MP4, preserves sources and edits, exports only validated members and skips re-encoding WebM",
+  async () => {
+    const { library, root, generate } = await createTestLibrary();
+    const png = generate("image.png", "-frames:v", "1");
+    const mp4 = generate("video.mp4", "-t", "0.25", "-c:v", "libx264");
+    const pack = await library.createPack({ name: "검사" });
+    const packId = pack.id;
+    const converter = new ConverterService(library);
+    const events: ConversionJobEvent[] = [];
+    converter.setEventSink((event) => events.push(event));
+    const run = vi.spyOn(backend, "runConversionBackendProcess");
+    const { imported } = await library.importFiles(packId, [
+      png,
+      mp4,
+      png,
+      mp4,
+    ]);
+    const stickerIds = imported.map((item) => item.id);
+    const initial = await library.getPack(packId);
+    await expect(validatePackFiles(initial)).rejects.toThrow(/repair/);
+    await Promise.all([
+      converter.convert({ packId, stickerIds }),
+      library.setStickerEmojis({
+        packId,
+        stickerId: stickerIds[0]!,
+        emojis: tags,
+      }),
+    ]);
+    expect(events.filter((e) => e.type === "sticker_failed")).toEqual([]);
+    expect(run.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(
+      run.mock.calls.flatMap(([input]) => input.request.tasks),
+    ).toHaveLength(4);
+    const details = await library.getPack(packId);
+    expect(details.stickers[0]?.emojiList).toEqual(tags);
+    await validatePackFiles(details);
+    expect(await fs.readFile(imported[0]!.absolutePath)).toEqual(
+      await fs.readFile(png),
+    );
+    expect(await fs.readFile(imported[1]!.absolutePath)).toEqual(
+      await fs.readFile(mp4),
+    );
+    const src = details.stickers[0]!.absolutePath;
+    await fs.writeFile(
+      path.join(pack.rootPath, "webm", "orphan.webm"),
+      "not media",
+    );
+    const target = await new ShellService(library).exportStickerFolder({
+      packId,
+      destinationRoot: root,
+    });
+    expect(await fs.readdir(target)).toHaveLength(4);
+    const corrupt = path.join(root, "bad.webm");
+    await fs.writeFile(corrupt, "bad");
+    const extra = await library.importFiles(packId, [src, corrupt]);
+    const after = await converter.convert({
+      packId,
+      stickerIds: extra.imported.map((item) => item.id),
+    });
+    expect(after.stickers[4]?.sha256).toBe(after.stickers[0]?.sha256);
+    expect(after.stickers[5]?.downloadState).toBe("failed");
+    expect(events.at(-1)).toMatchObject({
+      type: "job_finished",
+      successCount: 1,
+      failureCount: 1,
+    });
+    await expect(validatePackFiles(after)).rejects.toThrow("bad.webm");
+  },
+  60000,
+);
+
+mediaTest(
+  "repairs mislabeled early-v4 files after backing up the only original",
+  async () => {
+    const { library, generate } = await createTestLibrary();
+    const source = generate("a.png", "-frames:v", "1");
+    const pack = await library.createPack({ name: "Old" });
+    const packId = pack.id;
+    const {
+      imported: [item],
+    } = await library.importFiles(packId, [source]);
+    const output = path.join(pack.rootPath, "webm", item!.relativePath);
+    await fs.rename(item!.absolutePath, output);
+    const manifest = path.join(pack.rootPath, "pack.json");
+    const record = JSON.parse(await fs.readFile(manifest, "utf8"));
+    delete record.stickers[0].sourceRelativePath;
+    record.stickers[0].downloadState = "ready";
+    record.stickers[0].sizeBytes = (await fs.stat(output)).size;
+    record.stickers[0].sha256 = "legacy";
+    await fs.writeFile(manifest, JSON.stringify(record));
+    const legacy = await library.getPack(packId);
+    expect(legacy.stickers[0]?.downloadState).toBe("failed");
+    await expect(validatePackFiles(legacy)).rejects.toThrow(/repair/);
+    const repaired = await new ConverterService(library).convert({
+      packId,
+      stickerIds: [item!.id],
+    });
+    await validatePackFiles(repaired);
+    expect(
+      await fs.readFile(
+        path.join(
+          pack.rootPath,
+          "source",
+          repaired.stickers[0]!.sourceRelativePath!,
+        ),
+      ),
+    ).toEqual(await fs.readFile(source));
+  },
+  60000,
+);
+
+mediaTest(
+  "fails closed for audio, excessive duration, incorrect dimensions, and oversized files",
+  async () => {
+    const { library, root, generate } = await createTestLibrary();
+    const pack = await library.createPack({ name: "Invalid" });
+    const invalid = [
+      generate(
+        "audio.webm",
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc",
+        "-t",
+        "0.2",
+        "-c:v",
+        "libvpx-vp9",
+        "-c:a",
+        "libopus",
+      ),
+      generate("long.webm", "-t", "3.2", "-c:v", "libvpx-vp9"),
+      generate(
+        "small.webm",
+        "-t",
+        "0.2",
+        "-vf",
+        "scale=128:72",
+        "-c:v",
+        "libvpx-vp9",
+      ),
+      path.join(root, "large.webm"),
+    ];
+    await fs.writeFile(invalid[3]!, Buffer.alloc(256 * 1024 + 1));
+    const { validateOutput } =
+      await import("../src/main/services/converter/validate");
+    const { resolveBackendCommand } =
+      await import("../src/main/services/converter/backendResolver");
+    const command = await resolveBackendCommand();
+    for (const file of invalid)
+      await expect(validateOutput(file, "sticker", command)).rejects.toThrow();
+    expect((await library.getPack(pack.id)).stickers).toHaveLength(0);
+  },
+  60000,
+);
+
+it("finishes every pending task when a worker exits and starts the next queued job", async () => {
+  const { library, root } = await createTestLibrary();
+  const { id: packId } = await library.createPack({ name: "Interrupted" });
+  const source = path.join(root, "sample.png");
+  await fs.writeFile(source, "test");
+  const { imported } = await library.importFiles(packId, [
+    source,
+    source,
+    source,
+  ]);
+  const stickerIds = imported.map((item) => item.id);
+  const converter = new ConverterService(library);
+  const events: ConversionJobEvent[] = [];
+  converter.setEventSink((event) => events.push(event));
+  vi.spyOn(backend, "runConversionBackendProcess").mockRejectedValue(
+    Error("Worker exited"),
+  );
+  await Promise.all([
+    converter.convert({ packId, stickerIds }),
+    converter.convert({ packId, stickerIds: stickerIds.slice(0, 1) }),
+  ]);
+  expect(events.filter((e) => e.type === "sticker_failed")).toHaveLength(4);
+  const completed = events.filter((e) => e.type === "job_finished");
+  expect(completed.map((e) => e.failureCount)).toEqual([3, 1]);
+  expect(completed[0]?.jobId).not.toEqual(completed[1]?.jobId);
+  expect(
+    (await library.getPack(packId)).stickers.every(
+      (s) => s.downloadState === "failed",
+    ),
+  ).toBe(true);
+  expect(
+    (await fs.readdir((await library.getPack(packId)).pack.rootPath)).some(
+      (file) => file.startsWith(".convert-"),
+    ),
+  ).toBe(false);
+});
+
+it("reads the final converter message without a newline and rejects mismatched output or a missing process", async () => {
+  const { root } = await createTestLibrary();
+  const task = {
+    stickerId: "one",
+    mode: "sticker" as const,
+    sourcePath: path.join(root, "image.png"),
+    outputPath: path.join(root, "one.webm"),
+  };
+  const request = { jobId: "job", outputRoot: root, tasks: [task] };
+  const start = {
+    type: "sticker_started",
+    jobId: "job",
+    stickerId: "one",
+    mode: "sticker",
+  };
+  const done = {
+    ...start,
+    type: "sticker_completed",
+    sizeBytes: 42,
+    outputPath: task.outputPath,
+  };
+  const onEvent = vi.fn(async () => {});
+  const run = (messages: unknown[], command = process.execPath) =>
+    backend.runConversionBackendProcess({
+      backend: {
+        command,
+        args: [
+          "-e",
+          "process.stdin.resume();process.stdout.write(process.argv[1])",
+          messages.map((msg) => JSON.stringify(msg)).join("\r\n"),
+        ],
+        cwd: root,
+        env: process.env,
+      },
+      request,
+      onEvent,
+    });
+  await run([start, done]);
+  expect(onEvent.mock.calls).toEqual([
+    [task, start],
+    [task, done],
+  ]);
+  onEvent.mockClear();
+  await expect(
+    run([{ ...done, outputPath: path.join(root, "wrong.webm") }]),
+  ).rejects.toThrow(/Unexpected conversion output/);
+  await expect(run([], path.join(root, "missing"))).rejects.toThrow();
+  expect(onEvent).not.toHaveBeenCalled();
+});

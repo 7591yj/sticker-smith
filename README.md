@@ -34,9 +34,8 @@ Outside Nix, install:
 - `ffmpeg`
 - `ffprobe`
 
-Packaged desktop builds bundle the backend plus `ffmpeg` and `ffprobe`.
-Development mode prefers the bundled backend in `tg-webm-converter/dist/backend`
-and falls back to Python source mode if that bundle is missing.
+Development runs the Python module from the checkout by default. Set
+`STICKER_SMITH_BACKEND_DIR` to test a particular packaged backend.
 
 ## Common Commands
 
@@ -74,6 +73,11 @@ Linux/Nix development-shell case when no desktop secret service is available.
 - Deleted projects move to `trash/` in the library root. With the app closed,
   move a project folder back into `packs/` to restore it. Keep only one active
   copy per pack ID. Trash and archived drafts use disk space until removed.
+- Imports keep originals and derived WebM files separately. **Repair media**
+  retries failed conversions and saves the available bytes before fixing a
+  mislabeled early-v4 file. Reimport an original if the managed file is gone.
+  Export writes validated members to a new folder. Choose a different
+  destination if an export with that name already exists.
 
 Pack data layout:
 
@@ -94,8 +98,13 @@ Pack data layout:
 
 ## Backend Behavior
 
-- Development mode prefers `tg-webm-converter/dist/backend/gui-api`
+- Development mode runs the Python module from the checkout unless
+  `STICKER_SMITH_BACKEND_DIR` points to a bundled converter
 - Packaged builds use the bundled backend from Electron resources
 - The backend reads a JSON job from stdin and emits newline-delimited JSON
   events on stdout
 - Conversion completion updates pack metadata through `LibraryService`
+- Run `STICKER_SMITH_MEDIA_TESTS=1 pnpm test` with FFmpeg, ffprobe and Python
+  available for media integration tests. To exercise the packaged converter,
+  run `pnpm package:backend` first and also set `STICKER_SMITH_BACKEND_DIR`
+  to the absolute path of `tg-webm-converter/dist/backend`.

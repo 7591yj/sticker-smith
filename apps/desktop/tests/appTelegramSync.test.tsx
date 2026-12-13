@@ -60,6 +60,12 @@ describe("app telegram pack refresh", () => {
   it("refreshes the sidebar packs after telegram logout state changes", async () => {
     const { root, emit, setPacks } = await renderWithTelegramPacks();
 
+    expect(document.body.textContent).toContain("Local Pack");
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('button[aria-label="Telegram"]')
+        ?.click();
+    });
     expect(document.body.textContent).toContain("Telegram Pack");
 
     setPacks([createPack({ id: "local-pack", name: "Local Pack", slug: "local-pack", rootPath: "/tmp/local-pack" })]);
