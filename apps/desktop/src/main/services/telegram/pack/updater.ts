@@ -20,7 +20,8 @@ export async function updateTelegramPack(
   { packId }: UpdateTelegramPackInput,
 ) {
   await options.auth.requireConnectedState();
-  const details = await options.libraryService.getPack(packId);
+  const details =
+    options.review?.details ?? (await options.libraryService.getPack(packId));
   const { telegram } = details.pack;
   if (details.pack.source !== "telegram" || telegram?.format !== "video")
     throw Error("Only video sticker sets can be updated.");
@@ -31,6 +32,7 @@ export async function updateTelegramPack(
     const remote =
       await options.syncService.getRemoteStickerSetOrThrow(stickerSetId);
     assertRemoteBaseline(details, remote);
+    options.review?.verifyRemote(remote);
     await applyUpdate(options, details, remote);
     options.emit({ type: "update_finished", packId, stickerSetId });
   } catch (error) {
@@ -78,6 +80,7 @@ async function applyUpdate(
       throw Error("Telegram sticker identity changed.");
     if (old && current?.fileId && old.baselineStickerHash === item.sha256) {
       if (hashEmojiList(current.emojiList) !== hashEmojiList(emojis)) {
+        await options.review?.beforeWrite();
         await client.setStickerEmojis({
           stickerSetId,
           fileId: current.fileId,
@@ -87,6 +90,7 @@ async function applyUpdate(
       continue;
     }
     if (current?.fileId) {
+      await options.review?.beforeWrite("replace");
       await client.replaceStickerInSet({
         shortName,
         oldFileId: current.fileId,
@@ -94,6 +98,7 @@ async function applyUpdate(
         emojis,
       });
     } else {
+      await options.review?.beforeWrite("add");
       await client.addStickerToSet({
         shortName,
         stickerPath: item.absolutePath,
@@ -129,6 +134,7 @@ async function applyUpdate(
       baselineEmojiHash: hashEmojiList(emojis),
     };
     await checkpoint();
+    await options.review?.confirmUpload();
     remote = next;
     assertRemoteBaseline(details, remote);
   }
@@ -141,11 +147,13 @@ async function applyUpdate(
       const item = remote.stickers.find(
         (s) => s.stickerId === deletion.stickerId,
       );
-      if (item?.fileId)
+      if (item?.fileId) {
+        await options.review?.beforeWrite();
         await client.removeStickerFromSet({
           stickerSetId,
           fileId: item.fileId,
         });
+      }
     }
     remote = await refresh();
     assertRemoteBaseline(details, remote);
@@ -155,12 +163,14 @@ async function applyUpdate(
 
   await reorderRemoteStickers(options, remote, items, checkpoint);
   if (name !== remote.title) {
+    await options.review?.beforeWrite();
     await client.setStickerSetTitle({ shortName, title: name });
     telegram.baselineTitle = name;
     await checkpoint();
   }
   if (telegram.coverChanged) {
     const icon = getIconSticker(details);
+    await options.review?.beforeWrite("cover");
     await client.setStickerSetThumbnail({
       shortName,
       thumbnailPath: icon?.absolutePath ?? null,
@@ -168,6 +178,7 @@ async function applyUpdate(
     });
     telegram.coverChanged = false;
     await checkpoint();
+    await options.review?.confirmUpload();
   }
   const confirmed = await refresh();
   assertRemoteBaseline(details, confirmed);
