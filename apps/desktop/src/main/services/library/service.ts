@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import type {
+  FillEmptyEmojisInput,
   ImportResult,
   StickerPack,
   StickerPackDetails,
@@ -199,6 +200,20 @@ export class LibraryService {
   async setStickerEmojis(input: { packId: string; stickerId: string; emojis: string[] }) {
     return this.mutatePackRecord(input.packId, (record) => {
       findStickerOrThrow(record, input.stickerId).emojiList = [...input.emojis];
+      markTelegramMirrorStale(record);
+    });
+  }
+
+  async fillEmptyEmojis({ packId, assignments }: FillEmptyEmojisInput) {
+    return this.mutatePackRecord(packId, (record) => {
+      const stickers = new Map(record.stickers.map(item => [item.id, item]));
+      for (const { stickerId, emojis } of assignments) {
+        const item = stickers.get(stickerId);
+        if (!item || item.emojiList.length) {
+          throw Error("Stickers changed during review. Reopen review to refresh the list.");
+        }
+        item.emojiList = [...emojis];
+      }
       markTelegramMirrorStale(record);
     });
   }

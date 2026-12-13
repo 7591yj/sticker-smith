@@ -4,6 +4,7 @@ import type { StickerItem, StickerPackDetails } from "@sticker-smith/shared";
 import { appTokens } from "../../theme/appTokens";
 import { StickerBrowser } from "./stickerList/StickerBrowser";
 
+const EmojiReviewDialog = lazy(() => import("./emojiReview/EmojiReviewDialog"));
 const EmojiPickerDialog = lazy(() =>
   import("./EmojiPickerDialog").then((module) => ({
     default: module.EmojiPickerDialog,
@@ -52,6 +53,7 @@ export function StickerList({
   refreshDetails,
   refreshPacks,
 }: Props) {
+  const [reviewPack, setReviewPack] = useState<string | null>(null);
   const data = useStickerData(stickers, iconStickerId);
   const [contextMenu, setContextMenu] = useState<StickerContextMenuState>(null);
   const [emojiEditStickerIds, setEmojiEditStickerIds] = useState<
@@ -86,7 +88,10 @@ export function StickerList({
   );
   const contextStickers = getContextStickers(contextMenu, data.stickerById);
 
-  useEffect(() => setContextMenu(null), [packId]);
+  useEffect(() => {
+    setContextMenu(null);
+    setReviewPack(null);
+  }, [packId]);
 
   useStickerKeyboardShortcuts({
     selectedStickerIds: selection.selectedStickerIds,
@@ -136,6 +141,7 @@ export function StickerList({
           <StickerToolbarNotice message={toolbarNotice} />
         ) : (
           <StickerToolbar
+            onReview={() => setReviewPack(packId)}
             filter={filter}
             setFilter={setFilter}
             query={query}
@@ -205,6 +211,16 @@ export function StickerList({
         onClose={() => setDeleteStickerIds(null)}
         onConfirm={handleDeleteConfirm}
       />
+      {reviewPack === packId && (
+        <Suspense fallback={null}>
+          <EmojiReviewDialog
+            packId={packId}
+            stickers={visibleStickers}
+            refreshDetails={refreshDetails}
+            onClose={() => setReviewPack(null)}
+          />
+        </Suspense>
+      )}
       {emojiEditStickerIds ? (
         <Suspense fallback={null}>
           <EmojiPickerDialog

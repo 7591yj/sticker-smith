@@ -10,6 +10,7 @@ import {
   deletePackSchema,
   downloadTelegramPackMediaSchema,
   exportStickerFolderSchema,
+  fillEmptyEmojisSchema,
   importDirectorySchema,
   importFilesSchema,
   listStickersSchema,
@@ -295,6 +296,9 @@ function registerStickerIpc() {
   );
   safeHandle("stickers.setEmojis", async (_event, input: unknown) =>
     libraryService.setStickerEmojis(setStickerEmojisSchema.parse(input)),
+  );
+  safeHandle("stickers.fillEmptyEmojis", async (_event, input: unknown) =>
+    libraryService.fillEmptyEmojis(fillEmptyEmojisSchema.parse(input)),
   );
   safeHandle("stickers.setEmojisMany", async (_event, input: unknown) =>
     libraryService.setManyStickerEmojis(setManyStickerEmojisSchema.parse(input)),

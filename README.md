@@ -61,6 +61,28 @@ New Telegram connections require the OS keychain or protected Electron
 Local editing and export work offline. Older plaintext fallback entries can
 still be read. Signing out clears the saved account secrets.
 
+## Offline emoji review
+
+After importing a folder, open **Review emoji** in the sticker toolbar. The
+queue follows the current search and filters and excludes tagged stickers.
+Select a suggestion to accept it and advance, choose emoji manually, or skip.
+**Fill empty only** stages the first match for each remaining sticker with a
+suggestion. Use the dropdown to revisit a choice. **Undo** reverses one step,
+including a whole fill. **Save** writes all choices together and checks again
+that the stickers are empty. Discarding a review leaves tags untouched.
+
+**Pack aliases and learning** lets you map a filename word to an emoji for
+the current pack. Suggestions use original filenames and the bundled catalog.
+Learning is off by default. When enabled, it remembers up to 500 saved choices
+across packs in local app storage, using sticker IDs, filename words and emoji.
+Bulk suggestion fills, skips and discarded choices do not train it. Turning it
+off stops collection and use. **Clear history** removes learned choices and
+keeps aliases and approved tags. Preferences take effect immediately. Review
+does not upload media or require model weights.
+
+See [the offline evaluation guide](scripts/emoji-review.md) for the development
+experiment and the creator study still needed before considering downloads.
+
 ## Library and recovery
 
 - The app opens version 4 packs. It leaves unsupported and unreadable packs

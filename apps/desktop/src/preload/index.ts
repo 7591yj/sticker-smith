@@ -108,6 +108,8 @@ const stickerSmith: StickerSmithApi = {
       ipcRenderer.invoke("stickers.importDirectory", input),
     setEmojis: (input: SetStickerEmojisInput): Promise<StickerPackDetails> =>
       ipcRenderer.invoke("stickers.setEmojis", input),
+    fillEmptyEmojis: (input) =>
+      ipcRenderer.invoke("stickers.fillEmptyEmojis", input),
     setEmojisMany: (
       input: SetManyStickerEmojisInput,
     ): Promise<StickerPackDetails> =>

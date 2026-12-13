@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
+import Button from "@mui/material/Button";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import { appTokens } from "../../../theme/appTokens";
@@ -39,6 +40,7 @@ export function StickerToolbarNotice({ message }: { message: string }) {
 }
 
 export function StickerToolbar({
+  onReview,
   filter,
   setFilter,
   query,
@@ -53,6 +55,7 @@ export function StickerToolbar({
   setSelectedStickerIds,
   setSelectionAnchorId,
 }: {
+  onReview: () => void;
   filter: StickerFilter;
   setFilter: (filter: StickerFilter) => void;
   query: string;
@@ -89,6 +92,9 @@ export function StickerToolbar({
         selectableCount={selectableStickerIds.length}
         onToggleSelection={toggleSelection}
       />
+      <Button size="small" variant="outlined" onClick={onReview}>
+        Review emoji
+      </Button>
       <Box
         sx={{
           display: "flex",
