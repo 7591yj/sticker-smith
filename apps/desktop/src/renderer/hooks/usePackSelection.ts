@@ -143,6 +143,11 @@ export function usePackSelection() {
   } = usePackDetailsSelection(selectedPackId, refreshPacks);
 
   useSelectedPackDetails(selectedPackId, refreshPacks, setDetails);
+  useEffect(() => window.stickerSmith.review?.subscribe(packId => {
+    if (!packId) return;
+    void refreshPacks();
+    if (packId === selectedPackId) void refreshDetailsSafely(packId);
+  }), [selectedPackId, refreshPacks, refreshDetailsSafely]);
 
   return {
     details,

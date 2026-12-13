@@ -1,5 +1,6 @@
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
+import { AgentAccess } from "./AgentAccess";
 import { SidebarDialogs } from "./sidebar/SidebarDialogs";
 import { SidebarFooter } from "./sidebar/SidebarFooter";
 import {
@@ -41,6 +42,7 @@ function SidebarBody({
         />
       ) : null}
       <Divider />
+      {window.stickerSmith?.review && <AgentAccess api={window.stickerSmith.review} packs={props.packs} />}
       <SidebarFooter
         syncActionLabel={model.syncActionLabel}
         telegramReady={model.telegramReady}
