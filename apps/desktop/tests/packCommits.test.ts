@@ -87,6 +87,27 @@ it("rolls back replacements on manifest failure and can retry after a sticker di
   ).toBe("new");
 });
 
+it("fills only untouched imports and undoes the whole automatic edit in one step", async () => {
+  const { library, packId, ids, reopen } = await setup();
+  const assignments = (await reopen()).stickers.map((s, i) => ({
+    stickerId: s.id,
+    emojis: ["😄"],
+    expectedSha256: i === 2 ? "0".repeat(64) : s.sha256!,
+  }));
+  await library.setStickerEmojis({ packId, stickerId: ids[1], emojis: ["🐈"] });
+  await library.fillEmptyEmojis({ packId, assignments });
+  const saved = await reopen();
+  expect(saved.stickers.map((s) => s.emojiList)).toEqual([["😄"], ["🐈"], []]);
+  await library.fillEmptyEmojis({ packId, assignments });
+  expect((await reopen()).pack.updatedAt).toBe(saved.pack.updatedAt);
+  await library.undo({ packId, revision: saved.pack.updatedAt });
+  expect((await reopen()).stickers.map((s) => s.emojiList)).toEqual([
+    [],
+    ["🐈"],
+    [],
+  ]);
+});
+
 it("commits different choices together and rejects a stale fill without overwriting edits", async () => {
   const { library, packId, ids, reopen } = await setup();
   const assignments = ids.map((stickerId, i) => ({

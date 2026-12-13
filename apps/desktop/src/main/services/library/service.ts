@@ -106,7 +106,7 @@ export class LibraryService {
       record: StickerPackRecord,
       rootPath: string,
       changes: OutputChange[],
-    ) => Promise<void> | void,
+    ) => Promise<void> | void | false,
     historyAction?: Edit | UpdateSnapshot,
     guard?: DraftGuard,
   ) {
@@ -119,7 +119,8 @@ export class LibraryService {
           ? { edit: historyAction, record: structuredClone(record) }
           : null;
       const changes: OutputChange[] = [];
-      await action(record, rootPath, changes);
+      if ((await action(record, rootPath, changes)) === false)
+        return hydratePackDetails(record, rootPath);
       guard?.(record.updatedAt);
       compactStickerOrders(record);
       await commitOutputs(changes, () =>
@@ -453,15 +454,29 @@ export class LibraryService {
         const stickers = new Map(
           record.stickers.map((item) => [item.id, item]),
         );
-        for (const { stickerId, emojis } of assignments) {
+        let changed = false;
+        for (const { stickerId, emojis, expectedSha256 } of assignments) {
           const item = stickers.get(stickerId);
+          // Background picks can arrive after the creator has edited the gallery.
+          // Skip stale items under the pack lock. Manual review stays atomic.
+          if (
+            expectedSha256 &&
+            (item?.sha256 !== expectedSha256 ||
+              item.emojiList.length ||
+              (item.downloadState && item.downloadState !== "ready") ||
+              record.publication ||
+              record.telegram?.inFlight)
+          )
+            continue;
           if (!item || item.emojiList.length) {
             throw Error(
               "Stickers changed during review. Reopen review to refresh the list.",
             );
           }
           item.emojiList = [...emojis];
+          changed = true;
         }
+        if (!changed) return false;
         markTelegramMirrorStale(record);
       },
       "emoji edit",
