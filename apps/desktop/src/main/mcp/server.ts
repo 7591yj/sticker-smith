@@ -4,7 +4,7 @@ import { z } from "zod";
 import {
   listStickersSchema,
   renamePackSchema,
-  reorderStickerSchema,
+  reorderSingleStickerSchema,
   setManyStickerEmojisSchema,
   stickerIdSchema,
   suggestionSchema,
@@ -380,13 +380,22 @@ export function createDraftServer(
     {
       description:
         "Move before another sticker or use null to move to the end.",
-      inputSchema: reorderStickerSchema.extend(mutation).strict(),
+      inputSchema: reorderSingleStickerSchema.extend(mutation).strict(),
     },
     (input) =>
       once("reorder_sticker", input, async (_, check) =>
         edited(
           input.packId,
-          (await commands.reorder(input, check)).pack.updatedAt,
+          (
+            await commands.reorder(
+              {
+                packId: input.packId,
+                stickerId: input.stickerId,
+                beforeStickerId: input.beforeStickerId,
+              },
+              check,
+            )
+          ).pack.updatedAt,
         ),
       ),
   );

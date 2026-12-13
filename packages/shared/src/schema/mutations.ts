@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import {
   emojiListSchema,
+  trimSchema,
+  exportProfileSchema,
   packIdSchema,
   stickerIdSchema,
   telegramRequiredEmojiListSchema,
@@ -59,11 +61,22 @@ export const setStickerEmojisSchema = z.object({
   emojis: emojiListSchema,
 });
 
-export const reorderStickerSchema = z.object({
+const reorderTarget = z.object({
   packId: packIdSchema,
-  stickerId: stickerIdSchema,
   beforeStickerId: stickerIdSchema.nullable(),
 });
+
+export const reorderSingleStickerSchema = reorderTarget
+  .extend({
+    stickerId: stickerIdSchema,
+  })
+  .strict();
+export const reorderStickerSchema = z.union([
+  reorderSingleStickerSchema,
+  reorderTarget
+    .extend({ stickerIds: z.array(stickerIdSchema).min(1) })
+    .strict(),
+]);
 
 export const setManyStickerEmojisSchema = z.object({
   packId: packIdSchema,
@@ -102,6 +115,7 @@ export const deleteManyStickersSchema = z.object({
 });
 
 export const convertSchema = z.object({
+  trim: trimSchema.nullable().optional(),
   packId: packIdSchema,
   stickerIds: z.array(stickerIdSchema).min(1),
 });
@@ -116,6 +130,7 @@ export const revealStickerSchema = z.object({
 });
 
 export const exportStickerFolderSchema = z.object({
+  profile: exportProfileSchema.optional(),
   packId: packIdSchema,
 });
 
@@ -143,11 +158,27 @@ export const downloadTelegramPackMediaSchema = z.object({
 });
 
 export const publishLocalPackSchema = z.object({
+  revision: z.string().optional(),
   packId: packIdSchema,
   title: z.string().trim().min(1),
   shortName: telegramShortNameSchema,
 });
 
+export const reviewReferenceSchema = z.object({
+  revision: z.string().min(1),
+  fingerprint: z.string().min(1),
+});
+export const resolveReviewSchema = reviewReferenceSchema.extend({
+  packId: packIdSchema,
+  choices: z.record(z.enum(["project", "telegram"])),
+});
+export const packRevisionSchema = z.object({
+  packId: packIdSchema,
+  revision: z.string().min(1),
+});
+export const telegramTitleSchema = packRevisionSchema.extend({
+  title: z.string().trim().min(1).max(64).nullable(),
+});
 export const updateTelegramPackSchema = z.object({
   packId: packIdSchema,
 });

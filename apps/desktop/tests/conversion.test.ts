@@ -484,3 +484,43 @@ mediaTest(
     );
   },
 );
+
+mediaTest(
+  "trims from the original, resets, and exports ordered copies offline",
+  async () => {
+    const { root, library, generate } = await createTestLibrary();
+    const { id: packId } = await library.createPack({ name: "Loop" });
+    const source = generate("original.webm", "-t", "1", "-c:v", "libvpx-vp9");
+    const { imported } = await library.importFiles(packId, [source]);
+    const stickerIds = imported.map((s) => s.id);
+    const converter = new ConverterService(library);
+    await converter.convert({ packId, stickerIds });
+    const trim = { start: 0.25, end: 0.75 };
+    const result = await converter.convert({ packId, stickerIds, trim });
+    expect(result.stickers[0]?.trim).toEqual(trim);
+    const duration = execFileSync("ffprobe", [
+      "-v",
+      "error",
+      "-show_entries",
+      "format=duration",
+      "-of",
+      "csv=p=0",
+      result.stickers[0]!.absolutePath,
+    ]);
+    expect(Number(duration)).toBeCloseTo(0.5, 1);
+    const profile = { numbered: true, folder: "Proofs" };
+    const out = await new ShellService(library).exportStickerFolder({
+      packId,
+      profile,
+      destinationRoot: root,
+    });
+    expect(await fs.readdir(out)).toEqual(["sticker-001.webm"]);
+    const reset = await converter.convert({ packId, stickerIds, trim: null });
+    expect(reset.stickers[0]?.trim).toBeUndefined();
+    expect(reset.pack.exportProfile).toEqual(profile);
+    expect(await fs.readFile(reset.stickers[0]!.absolutePath)).toEqual(
+      await fs.readFile(source),
+    );
+  },
+  30000,
+);

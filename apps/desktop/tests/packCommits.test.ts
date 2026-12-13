@@ -119,3 +119,158 @@ it("commits different choices together and rejects a stale fill without overwrit
     ["😎"],
   ]);
 });
+
+it("undoes a batch in reverse order and refuses to overwrite newer work", async () => {
+  const { library, packId, ids, reopen } = await setup();
+  await library.setStickerEmojis({
+    packId,
+    stickerId: ids[0]!,
+    emojis: ["⭐"],
+  });
+  await library.setManyStickerEmojis({
+    packId,
+    stickerIds: ids,
+    emojis: ["🍑"],
+  });
+  await library.reorderSticker({
+    packId,
+    stickerId: ids[2]!,
+    beforeStickerId: ids[0]!,
+  });
+  await library.deleteManyStickers({ packId, stickerIds: ids });
+  expect((await library.getPack(packId)).canUndo).toBe(true);
+  const undo = async () =>
+    library.undo({ packId, revision: (await reopen()).pack.updatedAt });
+  expect((await undo()).stickers.map((s) => s.id)).toEqual([
+    ids[2],
+    ids[0],
+    ids[1],
+  ]);
+  expect((await undo()).stickers.map((s) => s.id)).toEqual(ids);
+  expect((await undo()).stickers.map((s) => s.emojiList)).toEqual([
+    ["⭐"],
+    [],
+    [],
+  ]);
+  const after = await reopen();
+  expect(after.stickers.every((s) => s.downloadState === "ready")).toBe(true);
+  await library.renamePack({ packId, name: "Later edit" });
+  await expect(
+    library.undo({ packId, revision: after.pack.updatedAt }),
+  ).rejects.toThrow(/changed/);
+  expect((await reopen()).pack.name).toBe("Later edit");
+});
+
+it("redoes multiple changes, rejects stale revisions and clears redo on a new edit", async () => {
+  const { library, packId, ids, reopen } = await setup();
+  const current = async () => ({
+    packId,
+    revision: (await reopen()).pack.updatedAt,
+  });
+  const edit = async (emoji: string) =>
+    library.setStickerEmojis({ packId, stickerId: ids[0]!, emojis: [emoji] });
+  await edit("⭐");
+  await library.deleteManyStickers({ packId, stickerIds: ids });
+  const stale = await current();
+  await library.undo(stale);
+  await library.undo(await current());
+  expect((await library.getPack(packId)).canRedo).toBe(true);
+  await expect(library.redo(stale)).rejects.toThrow(/changed/);
+  expect((await library.redo(await current())).stickers[0]?.emojiList).toEqual([
+    "⭐",
+  ]);
+  expect((await library.redo(await current())).stickers).toHaveLength(0);
+  await library.undo(await current());
+  await edit("🍑");
+  expect((await library.getPack(packId)).canRedo).toBe(false);
+  await expect(library.redo(await current())).rejects.toThrow(/changed/);
+});
+
+it("preserves converted files through undo and redo when conversion finishes between edits", async () => {
+  const { library, packId, inputs, ids, reopen } = await setup();
+  const current = async () => ({
+    packId,
+    revision: (await reopen()).pack.updatedAt,
+  });
+  await library.setStickerEmojis({
+    packId,
+    stickerId: ids[0]!,
+    emojis: ["☀️"],
+  });
+  await library.renamePack({ packId, name: "Renamed" });
+  await library.undo(await current());
+  const input = inputs[0]!;
+  await fs.writeFile(input.stagedPath, "updated");
+  await library.recordConversionResults(packId, [{ ...input, sizeBytes: 7 }]);
+  const details = await library.getPack(packId);
+  expect(details.undoLabel).toBe("emoji edit");
+  expect(details.redoLabel).toBe("pack rename");
+  const undid = await library.undo(await current());
+  expect(undid.stickers[0]).toMatchObject({
+    sizeBytes: 7,
+    sha256: details.stickers[0]!.sha256,
+    emojiList: [],
+  });
+  await library.redo(await current());
+  const redid = await library.redo(await current());
+  expect(redid.pack.name).toBe("Renamed");
+  expect(redid.stickers[0]).toMatchObject({
+    sizeBytes: 7,
+    sha256: details.stickers[0]!.sha256,
+    emojiList: ["☀️"],
+  });
+  expect(await fs.readFile(redid.stickers[0]!.absolutePath!, "utf8")).toBe(
+    "updated",
+  );
+});
+
+it("keeps exactly twenty recent edits in each direction", async () => {
+  const { library, packId, ids } = await setup();
+  for (let i = 0; i < 21; i++)
+    await library.setStickerEmojis({
+      packId,
+      stickerId: ids[0]!,
+      emojis: [i % 2 ? "🌲" : "🔥"],
+    });
+  for (const direction of ["undo", "redo"] as const) {
+    for (let i = 0; i < 20; i++) {
+      const { pack } = await library.getPack(packId);
+      await library[direction]({ packId, revision: pack.updatedAt });
+    }
+    const details = await library.getPack(packId);
+    expect(direction === "undo" ? details.canUndo : details.canRedo).toBe(
+      false,
+    );
+    expect(details.stickers[0]?.emojiList).toEqual(["🔥"]);
+  }
+});
+
+it("moves a noncontiguous selection in pack order as one undoable edit", async () => {
+  const { library, packId, ids, reopen } = await setup();
+  const order = async () => (await reopen()).stickers.map((item) => item.id);
+  const reference = async () => ({
+    packId,
+    revision: (await reopen()).pack.updatedAt,
+  });
+  await library.reorderSticker({
+    packId,
+    stickerIds: [ids[2]!, ids[0]!],
+    beforeStickerId: ids[1]!,
+  });
+  const reordered = [ids[0], ids[2], ids[1]];
+  expect(await order()).toEqual(reordered);
+  await library.undo(await reference());
+  expect(await order()).toEqual(ids);
+  await library.redo(await reference());
+  expect(await order()).toEqual(reordered);
+  for (const stickerIds of [
+    [ids[0]!, "missing"],
+    [ids[0]!, ids[0]!],
+    [ids[1]!, ids[2]!],
+  ]) {
+    await expect(
+      library.reorderSticker({ packId, stickerIds, beforeStickerId: ids[1]! }),
+    ).rejects.toThrow();
+    expect(await order()).toEqual(reordered);
+  }
+});

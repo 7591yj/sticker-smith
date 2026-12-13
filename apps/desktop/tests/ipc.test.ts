@@ -161,6 +161,31 @@ describe("ipc", () => {
     });
   });
 
+  it("starts a single project from selected files and does nothing on cancel", async () => {
+    registerIpc();
+    const create = hoisted.registeredHandlers.get("packs.createFromFiles");
+    await expect(create?.({})).resolves.toBeNull();
+    expect(hoisted.libraryService.createPack).not.toHaveBeenCalled();
+    const filePaths = ["/tmp/Night sky.png", "/tmp/moon.mp4"];
+    hoisted.showOpenDialogMock.mockResolvedValueOnce({ filePaths });
+    hoisted.libraryService.createPack.mockResolvedValueOnce({ id: "draft" });
+    hoisted.libraryService.importFiles.mockResolvedValueOnce({
+      imported: [{ id: "sky" }, { id: "moon" }],
+      skipped: [],
+    });
+    await create?.({});
+    expect(hoisted.libraryService.createPack).toHaveBeenCalledWith({
+      name: "Night sky",
+    });
+    expect(hoisted.libraryService.importFiles).toHaveBeenCalledWith(
+      "draft",
+      filePaths,
+    );
+    expect(hoisted.converterService.convert).toHaveBeenCalledWith({
+      packId: "draft",
+      stickerIds: ["sky", "moon"],
+    });
+  });
   it("broadcasts events to every open window", () => {
     const payload = { type: "job_started", jobId: "job-1" };
 

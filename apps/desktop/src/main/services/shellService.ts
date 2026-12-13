@@ -1,3 +1,4 @@
+import type { ExportProfile } from "@sticker-smith/shared";
 import { validatePackFiles } from "./converter/validate";
 import { shell } from "electron";
 import { execFile } from "node:child_process";
@@ -81,7 +82,11 @@ export class ShellService {
   async revealSticker(input: { packId: string; relativePath?: string }) {
     const details = await this.libraryService.getPack(input.packId);
     if (input.relativePath) {
-      const targetPath = path.join(details.pack.rootPath, "webm", input.relativePath);
+      const targetPath = path.join(
+        details.pack.rootPath,
+        "webm",
+        input.relativePath,
+      );
       await fs.access(targetPath);
 
       if (
@@ -101,17 +106,21 @@ export class ShellService {
   async exportStickerFolder(input: {
     packId: string;
     destinationRoot: string;
+    profile?: ExportProfile;
   }) {
     const details = await this.libraryService.getPack(input.packId);
     const stickerRoot = path.resolve(details.pack.rootPath, "webm");
     const destinationRoot = path.resolve(input.destinationRoot);
-    const exportFolderName = `${details.pack.slug}-webm`;
+    const profile = input.profile ?? details.pack.exportProfile;
+    const exportFolderName = profile?.folder || `${details.pack.slug}-webm`;
     const targetRoot = path.resolve(
       path.join(destinationRoot, exportFolderName),
     );
 
     await fs.mkdir(stickerRoot, { recursive: true });
 
+    if (path.dirname(targetRoot) !== destinationRoot)
+      throw Error("Choose a folder name inside the destination.");
     if (targetRoot === stickerRoot) {
       throw new Error("Destination matches the stickers folder.");
     }
@@ -123,8 +132,16 @@ export class ShellService {
     await validatePackFiles(details);
     await fs.mkdir(targetRoot);
     try {
+      let index = 0;
       for (const sticker of details.stickers) {
-        const target = path.join(targetRoot, sticker.relativePath);
+        const cover =
+          sticker.id === details.pack.iconStickerId && !sticker.telegram;
+        const name = profile?.numbered
+          ? cover
+            ? "cover.webm"
+            : `sticker-${String(++index).padStart(3, "0")}.webm`
+          : sticker.relativePath;
+        const target = path.join(targetRoot, name);
         await fs.mkdir(path.dirname(target), { recursive: true });
         await fs.copyFile(
           sticker.absolutePath,
@@ -137,6 +154,8 @@ export class ShellService {
       throw error;
     }
 
+    if (input.profile)
+      await this.libraryService.saveExportProfile(input.packId, input.profile);
     return targetRoot;
   }
 }

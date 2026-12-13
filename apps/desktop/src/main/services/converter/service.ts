@@ -1,7 +1,12 @@
+import { encodeTrim } from "./trim";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { ConversionJobEvent, ConversionTask } from "@sticker-smith/shared";
+import type {
+  ConversionJobEvent,
+  ConversionTask,
+  ConvertInput,
+} from "@sticker-smith/shared";
 import type { LibraryService } from "../library/service";
 import { runConversionBackendProcess } from "./backendProcess";
 import { resolveBackendCommand } from "./backendResolver";
@@ -10,7 +15,7 @@ import { validateOutputWithHash } from "./validate";
 import type { BackendCommand } from "./types";
 
 async function tryReuse(task: ConversionTask, backend: BackendCommand) {
-  if (!/\.webm$/i.test(task.sourcePath)) return null;
+  if (task.trim || !/\.webm$/i.test(task.sourcePath)) return null;
   return validateOutputWithHash(task.sourcePath, task.mode, backend).catch(
     () => null,
   );
@@ -41,10 +46,8 @@ export class ConverterService {
     this.eventSink = eventSink;
   }
 
-  convert(input: { packId: string; stickerIds: string[] }) {
-    const job = this.queue.then(() =>
-      this.runJob(input.packId, input.stickerIds),
-    );
+  convert(input: ConvertInput) {
+    const job = this.queue.then(() => this.runJob(input));
     this.queue = job.then(
       () => undefined,
       () => undefined,
@@ -52,13 +55,16 @@ export class ConverterService {
     return job;
   }
 
-  private async runJob(packId: string, stickerIds: string[]) {
+  private async runJob({ packId, stickerIds, trim }: ConvertInput) {
+    if (trim !== undefined && stickerIds.length !== 1)
+      throw Error("Trim one sticker at a time.");
     const details = await this.libraryService.getConversionContext(
       packId,
       stickerIds,
     );
     const tasks = buildConversionTasks(details, stickerIds);
     if (!tasks.length) return details;
+    if (trim !== undefined) tasks[0]!.trim = trim ?? undefined;
 
     const { name: packName, rootPath } = details.pack;
     const jobId = randomUUID();
@@ -99,6 +105,7 @@ export class ConverterService {
               batch.map(({ task, sizeBytes, sha256 }) => ({
                 stickerId: task.stickerId,
                 mode: task.mode,
+                trim: task.trim,
                 stagedPath: task.outputPath,
                 sizeBytes,
                 sha256,
@@ -124,6 +131,7 @@ export class ConverterService {
                   await this.libraryService.recordConversionResult(packId, {
                     stickerId: task.stickerId,
                     mode: task.mode,
+                    trim: task.trim,
                     stagedPath: task.outputPath,
                     sizeBytes,
                     sha256,
@@ -218,6 +226,16 @@ export class ConverterService {
       // Check reusable WebMs in parallel; encode remaining tasks in one multi-core worker process.
       const encode: ConversionTask[] = [];
       await runWithConcurrency(tasks, 16, async (task) => {
+        if (task.trim) {
+          start(task);
+          try {
+            await encodeTrim(task, backend);
+            queueValidated(task);
+          } catch (error) {
+            fail(task, error);
+          }
+          return;
+        }
         const validated = await tryReuse(task, backend);
         if (!validated) {
           encode.push(task);

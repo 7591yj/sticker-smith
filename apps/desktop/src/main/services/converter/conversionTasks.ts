@@ -15,6 +15,7 @@ export function buildConversionTasks(
     if (selectedStickerIds && !selectedStickerIds.has(sticker.id)) continue;
     tasks.push({
       stickerId: sticker.id,
+      trim: sticker.trim,
       sourcePath: sticker.sourceRelativePath
         ? path.join(details.pack.rootPath, "source", sticker.sourceRelativePath)
         : sticker.absolutePath,
