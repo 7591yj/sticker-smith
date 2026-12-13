@@ -1,4 +1,8 @@
-import { finishPublication, uploadedMediaHash } from "./projectReview";
+import {
+  clearUploadMarker,
+  finishPublication,
+  uploadedMediaHash,
+} from "./projectReview";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -84,6 +88,7 @@ export async function unlockUnsentDraft(
     );
   await auth.tdlibService.checkStickerSetName(shortName);
   await libraryService.savePublication(details, undefined);
+  await clearUploadMarker(pack.rootPath, accountId, shortName);
 }
 
 export async function publicationStatus(
@@ -240,6 +245,8 @@ export async function publishLocalPack(
     }
     finishPublication(details, remote, sessionUser.id);
     await libraryService.saveReviewedProject(details);
+    if (!options.review)
+      await clearUploadMarker(details.pack.rootPath, sessionUser.id, shortName);
     emit({
       type: "publish_finished",
       localPackId: packId,

@@ -19,6 +19,23 @@ import type {
 import type { TelegramPackMutationServiceOptions } from "./mutationTypes";
 import { getIconSticker, getPackStickers } from "./updateStickers";
 
+export function uploadMarker(root: string, userId: number, shortName: string) {
+  return path.join(
+    root,
+    `.review-${userId}-${shortName.toLowerCase()}.pending`,
+  );
+}
+
+// An interrupted agent write also blocks later agent plans. Clear it only
+// after desktop recovery has verified and committed the result for this link.
+export function clearUploadMarker(
+  root: string,
+  userId: number,
+  shortName: string,
+) {
+  return fs.rm(uploadMarker(root, userId, shortName), { force: true });
+}
+
 export function coverIdentity(remote: TelegramRemoteStickerSet) {
   return (
     remote.thumbnailFile?.fileUniqueId ??
