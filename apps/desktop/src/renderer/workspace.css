@@ -506,3 +506,109 @@ body:has([role="dialog"]) .MuiTooltip-popper.workspace-hint {
   white-space: nowrap;
   color: var(--muted);
 }
+/* Focused editing dialogs */
+.MuiDialog-paper.move-editor {
+  width: 360px;
+}
+.move-editor .MuiDialogContent-root {
+  padding: 12px 16px 16px;
+}
+.move-editor .position-controls button {
+  height: 36px;
+  color: var(--muted);
+  border-color: #54575d;
+}
+.MuiDialog-paper.emoji-editor {
+  width: 490px;
+}
+.MuiDialog-paper:is(.emoji-editor, .move-editor) {
+  max-width: calc(100vw - 40px);
+  max-height: calc(100vh - 40px);
+  margin: 20px;
+  background: var(--chrome);
+  border: 1px solid #50535a;
+  overflow: hidden;
+}
+:is(.emoji-editor, .move-editor) .MuiDialogTitle-root {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--edge);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 12px 16px;
+}
+.emoji-editor .MuiDialogTitle-root span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(.emoji-editor, .move-editor) .MuiDialogTitle-root svg {
+  color: var(--blue);
+}
+.emoji-editor .MuiDialogContent-root {
+  padding: 0 16px 8px;
+  scrollbar-gutter: auto;
+}
+.emoji-tray {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 10px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.emoji-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.emoji-selection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.emoji-selection button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 5px;
+  font-size: 19px;
+  height: 30px;
+  background: var(--selected);
+  padding: 0 4px 0 6px;
+}
+.emoji-selection button svg {
+  font-size: 13px;
+  color: #c0dbf5;
+}
+.emoji-selection button:hover {
+  background: #405f80;
+}
+:is(.emoji-editor, .move-editor) .MuiDialogActions-root {
+  gap: 6px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--edge);
+  background: var(--panel);
+}
+:is(.emoji-editor, .move-editor) .MuiDialogActions-root button {
+  margin: 0;
+  padding-inline: 12px;
+  min-height: 30px;
+}
+.emoji-editor .MuiDialogActions-root button:first-child {
+  margin-right: auto;
+  padding-inline: 4px;
+}
+.emoji-editor .EmojiPickerReact .epr-category-nav {
+  margin-top: 6px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.emoji-editor .EmojiPickerReact .epr-emoji-category-label {
+  letter-spacing: normal;
+  color: var(--muted);
+}

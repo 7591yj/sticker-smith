@@ -1,48 +1,14 @@
 import EmojiPicker, {
-  EmojiClickData,
   EmojiStyle,
   SkinTonePickerLocation,
   SuggestionMode,
   Theme,
 } from "emoji-picker-react";
-import Chip from "@mui/material/Chip";
+import Close from "@mui/icons-material/Close";
 import DialogContent from "@mui/material/DialogContent";
-import Stack from "@mui/material/Stack";
-import Typography from "@mui/material/Typography";
-import { appTokens } from "../../../theme/appTokens";
+import { emojiName } from "../ReviewValue";
 import { useEmojiPickerStyle } from "./emojiPickerStyles";
-import type { ToggleEmoji } from "./types";
-
-function SelectedEmojiChips({
-  selectedEmojis,
-  toggleEmoji,
-}: {
-  selectedEmojis: string[];
-  toggleEmoji: ToggleEmoji;
-}) {
-  return (
-    <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap">
-      {selectedEmojis.length > 0 ? (
-        selectedEmojis.map((emoji) => (
-          <Chip
-            key={emoji}
-            label={emoji}
-            onDelete={() => toggleEmoji(emoji)}
-            size="small"
-          />
-        ))
-      ) : (
-        <Typography
-          variant="body2"
-          color="text.secondary"
-          sx={{ fontSize: appTokens.typography.fontSizes.bodyDefault }}
-        >
-          {appTokens.copy.labels.noEmoji}
-        </Typography>
-      )}
-    </Stack>
-  );
-}
+import { MAX_EMOJI_SELECTION, type ToggleEmoji } from "./types";
 
 export function EmojiPickerDialogBody({
   selectedEmojis,
@@ -52,35 +18,59 @@ export function EmojiPickerDialogBody({
   toggleEmoji: ToggleEmoji;
 }) {
   const emojiPickerStyle = useEmojiPickerStyle();
-  const handleEmojiSelect = (emoji: EmojiClickData) => toggleEmoji(emoji.emoji);
-
+  const selectedButtons = selectedEmojis.map((glyph) => {
+    const code = Array.from(glyph, (char) =>
+      char.codePointAt(0)?.toString(16),
+    ).join("-");
+    return `& .EmojiPickerReact button[data-unified="${code}"]`;
+  });
   return (
-    <DialogContent sx={{ pt: "8px !important" }}>
-      <Stack spacing={1.5}>
-        <SelectedEmojiChips
-          selectedEmojis={selectedEmojis}
-          toggleEmoji={toggleEmoji}
-        />
-        <Typography
-          variant="caption"
-          color="text.secondary"
-          sx={{ fontSize: appTokens.typography.fontSizes.caption }}
-        >
-          Pick up to 20 emojis from the list.
-        </Typography>
-        <EmojiPicker
-          width="100%"
-          height={360}
-          emojiStyle={EmojiStyle.NATIVE}
-          emojiVersion="15.0"
-          theme={Theme.DARK}
-          style={emojiPickerStyle}
-          previewConfig={{ showPreview: false }}
-          skinTonePickerLocation={SkinTonePickerLocation.SEARCH}
-          suggestedEmojisMode={SuggestionMode.RECENT}
-          onEmojiClick={handleEmojiSelect}
-        />
-      </Stack>
+    <DialogContent
+      sx={
+        selectedButtons.length
+          ? {
+              [selectedButtons.join(", ")]: {
+                background: "var(--selected)",
+                boxShadow: "inset 0 0 0 1px var(--blue)",
+                borderRadius: "5px",
+              },
+            }
+          : undefined
+      }
+    >
+      <div className="emoji-tray">
+        <div className="emoji-selection">
+          {selectedEmojis.length ? (
+            selectedEmojis.map((emoji) => (
+              <button
+                key={emoji}
+                aria-label={"Remove " + (emojiName(emoji) ?? emoji)}
+                onClick={() => toggleEmoji(emoji)}
+              >
+                {emoji}
+                <Close />
+              </button>
+            ))
+          ) : (
+            <span>Choose emoji below</span>
+          )}
+        </div>
+        <span role="status" aria-label="Selected emoji" className="emoji-count">
+          {selectedEmojis.length} / {MAX_EMOJI_SELECTION}
+        </span>
+      </div>
+      <EmojiPicker
+        width="100%"
+        height="clamp(240px, 100vh - 244px, 358px)"
+        emojiStyle={EmojiStyle.NATIVE}
+        emojiVersion="15.0"
+        theme={Theme.DARK}
+        style={emojiPickerStyle}
+        previewConfig={{ showPreview: false }}
+        skinTonePickerLocation={SkinTonePickerLocation.SEARCH}
+        suggestedEmojisMode={SuggestionMode.RECENT}
+        onEmojiClick={({ emoji }) => toggleEmoji(emoji)}
+      />
     </DialogContent>
   );
 }
