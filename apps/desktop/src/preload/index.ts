@@ -27,6 +27,21 @@ import type {
 } from "@sticker-smith/shared";
 
 const stickerSmith: StickerSmithApi = {
+  review: {
+    state: () => ipcRenderer.invoke("review.state"),
+    disconnect: (input) => ipcRenderer.invoke("review.disconnect", input),
+    setAccess: (input) => ipcRenderer.invoke("review.setAccess", input),
+    inspect: (input) => ipcRenderer.invoke("review.inspect", input),
+    approve: (input) => ipcRenderer.invoke("review.approve", input),
+    decline: (input) => ipcRenderer.invoke("review.decline", input),
+    subscribe: (listener) => {
+      const wrapped = (_event: unknown, packId?: string) => listener(packId);
+      ipcRenderer.on("review.changed", wrapped);
+      return () => {
+        ipcRenderer.off("review.changed", wrapped);
+      };
+    },
+  },
   settings: {
     getConfig: () => ipcRenderer.invoke("settings.getConfig"),
   },
