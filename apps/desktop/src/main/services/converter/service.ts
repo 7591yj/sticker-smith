@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
-import { availableParallelism } from "node:os";
 import path from "node:path";
 import type {
   ConversionJobEvent,
@@ -140,7 +139,12 @@ export class ConverterService {
         if (!pending.has(task)) return;
         const { stickerId, mode, outputPath: stagedPath } = task;
         try {
-          const sizeBytes = await validateOutput(stagedPath, mode, backend);
+          const sizeBytes = await validateOutput(
+            stagedPath,
+            mode,
+            backend,
+            task.sourcePath,
+          );
           const outputPath = await this.libraryService.recordConversionResult(
             packId,
             { stickerId, mode, stagedPath, sizeBytes },
@@ -159,24 +163,15 @@ export class ConverterService {
         }
       };
 
-      const workers = availableParallelism() >= 4 ? 2 : 1;
-      await Promise.all(
-        Array.from({ length: workers }, (_, i) =>
-          runBatch(
-            backend,
-            {
-              jobId,
-              outputRoot,
-              tasks: tasks.filter((_, index) => index % workers === i),
-            },
-            {
-              start: ({ stickerId, mode }) =>
-                emit({ type: "sticker_started", stickerId, mode }),
-              complete,
-              fail,
-            },
-          ),
-        ),
+      await runBatch(
+        backend,
+        { jobId, outputRoot, tasks },
+        {
+          start: ({ stickerId, mode }) =>
+            emit({ type: "sticker_started", stickerId, mode }),
+          complete,
+          fail,
+        },
       );
       for (const task of pending)
         await fail(task, "Conversion stopped before finishing");

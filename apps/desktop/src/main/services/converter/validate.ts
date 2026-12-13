@@ -18,6 +18,7 @@ export async function validateOutput(
   file: string,
   mode: ConversionMode,
   backend: BackendCommand,
+  source?: string,
 ) {
   const stat = await fs.stat(file);
   const stamp = `${mode}:${stat.ino}:${stat.ctimeMs}:${stat.size}`;
@@ -27,7 +28,7 @@ export async function validateOutput(
     stat.size > (mode === "icon" ? 32 : 256) * 1024
   )
     throw Error("Empty or oversized output");
-  if (verified.get(file) === stamp) return stat.size;
+  if (!source && verified.get(file) === stamp) return stat.size;
   const { stdout, stderr } = await execute(
     backend.env.STICKER_SMITH_FFPROBE || "ffprobe",
     [
@@ -64,11 +65,41 @@ export async function validateOutput(
     video.codec_name !== "vp9" ||
     !dimensions ||
     !(fps > 0 && fps <= 30) ||
+    video.nb_read_frames > 90 ||
     format.duration > 3
   )
     throw Error(
       "Expected a decodable, silent Telegram VP9 WebM with valid dimensions, frame rate and duration",
     );
+  // Only a single-frame result needs a source check. Bound it even for long videos.
+  if (
+    source &&
+    video.nb_read_frames === 1 &&
+    /\.(gif|png|webp|mp4|webm)$/i.test(source)
+  ) {
+    const input = await execute(
+      backend.env.STICKER_SMITH_FFPROBE || "ffprobe",
+      [
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-read_intervals",
+        "%+#2",
+        "-count_frames",
+        "-show_entries",
+        "stream=nb_read_frames",
+        "-of",
+        "csv=p=0",
+        source,
+      ],
+      { env: backend.env, timeout: 20000 },
+    );
+    if (input.stderr.trim() || Number(input.stdout) !== 1)
+      throw Error(
+        "Could not confirm that the original was a still image. Check the animation before retrying.",
+      );
+  }
   if (verified.size >= 512) verified.delete(verified.keys().next().value ?? "");
   verified.set(file, stamp);
   return stat.size;

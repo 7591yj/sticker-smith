@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
@@ -7,7 +8,11 @@ import type { ConversionJobEvent } from "@sticker-smith/shared";
 import { ShellService } from "../src/main/services/shellService";
 import * as backend from "../src/main/services/converter/backendProcess";
 import { ConverterService } from "../src/main/services/converter/service";
-import { validatePackFiles } from "../src/main/services/converter/validate";
+import { resolveBackendCommand } from "../src/main/services/converter/backendResolver";
+import {
+  validateOutput,
+  validatePackFiles,
+} from "../src/main/services/converter/validate";
 import { appendConversionEvent } from "../src/renderer/hooks/useConversionState";
 
 it("keeps monotonic job totals beyond the history limit and ignores a late completion", () => {
@@ -115,6 +120,120 @@ mediaTest(
 );
 
 mediaTest(
+  "keeps animated WebP moving and rejects a still result even after validation was cached",
+  async () => {
+    const { library, generate } = await createTestLibrary();
+    const animation = generate(
+      "moving.webp",
+      "-f",
+      "lavfi",
+      "-i",
+      "testsrc2=size=128x96:rate=5",
+      "-map",
+      "1:v",
+      "-t",
+      "1",
+      "-c:v",
+      "libwebp_anim",
+    );
+    const still = generate("still.png", "-frames:v", "1");
+    const { id: packId } = await library.createPack({ name: "Motion" });
+    const { imported } = await library.importFiles(packId, [animation, still]);
+    const { stickers } = await new ConverterService(library).convert({
+      packId,
+      stickerIds: imported.map((s) => s.id),
+    });
+    const command = await resolveBackendCommand();
+    if (process.env.STICKER_SMITH_BACKEND_DIR) {
+      for (const tool of [
+        command.env.STICKER_SMITH_FFMPEG,
+        command.env.STICKER_SMITH_FFPROBE,
+      ])
+        expect(path.dirname(tool!)).toBe(
+          path.normalize(process.env.STICKER_SMITH_BACKEND_DIR),
+        );
+    }
+    const motion = stickers[0]!.absolutePath;
+    const image = stickers[1]!.absolutePath;
+    await validateOutput(motion, "sticker", command);
+    const frames = execFileSync("ffmpeg", [
+      "-v",
+      "error",
+      "-i",
+      motion,
+      "-vf",
+      "scale=16:16",
+      "-f",
+      "rawvideo",
+      "-pix_fmt",
+      "gray",
+      "pipe:1",
+    ]);
+    expect(frames.length).toBeGreaterThan(256);
+    expect(frames.subarray(0, 256)).not.toEqual(frames.subarray(-256));
+    await validateOutput(image, "sticker", command, still);
+    await expect(
+      validateOutput(image, "sticker", command, animation),
+    ).rejects.toThrow(/animation/);
+  },
+  60000,
+);
+
+mediaTest(
+  "fits a wide cover inside transparent padding and preserves alpha through WebM re-encoding",
+  async () => {
+    const { library, generate } = await createTestLibrary();
+    const src = generate("wide.png", "-frames:v", "1");
+    const alpha = generate(
+      "alpha.webm",
+      "-vf",
+      "scale=160:90,format=yuva420p,pad=320:180:80:44:color=black@0",
+      "-t",
+      "0.2",
+      "-c:v",
+      "libvpx-vp9",
+    );
+    const { id: packId } = await library.createPack({ name: "Alpha" });
+    const { imported } = await library.importFiles(packId, [src, alpha]);
+    const stickerIds = imported.map((s) => s.id);
+    await library.setPackIcon({ packId, stickerId: stickerIds[0]! });
+    const details = await new ConverterService(library).convert({
+      packId,
+      stickerIds,
+    });
+    await validatePackFiles(details);
+    function mask(index: number) {
+      return execFileSync("ffmpeg", [
+        "-v",
+        "error",
+        "-c:v",
+        "libvpx-vp9",
+        "-i",
+        details.stickers[index]!.absolutePath,
+        "-vf",
+        "alphaextract",
+        "-frames:v",
+        "1",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "gray",
+        "pipe:1",
+      ]);
+    }
+    const icon = mask(0);
+    expect(icon.length).toBe(100 * 100);
+    expect(icon.filter((value) => value > 127)).toHaveLength(100 * 56);
+    expect(icon[0]).toBeLessThan(8);
+    expect(icon[5050]).toBeGreaterThan(247);
+    const sticker = mask(1);
+    expect(sticker[0]).toBeLessThan(8);
+    expect(sticker[144 * 512 + 256]).toBeGreaterThan(247);
+  },
+  60000,
+);
+
+mediaTest(
   "repairs mislabeled early-v4 files after backing up the only original",
   async () => {
     const { library, generate } = await createTestLibrary();
@@ -186,10 +305,6 @@ mediaTest(
       path.join(root, "large.webm"),
     ];
     await fs.writeFile(invalid[3]!, Buffer.alloc(256 * 1024 + 1));
-    const { validateOutput } =
-      await import("../src/main/services/converter/validate");
-    const { resolveBackendCommand } =
-      await import("../src/main/services/converter/backendResolver");
     const command = await resolveBackendCommand();
     for (const file of invalid)
       await expect(validateOutput(file, "sticker", command)).rejects.toThrow();
