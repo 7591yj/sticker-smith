@@ -16,8 +16,19 @@ export async function runOwnedPackSync(
 
   const stickerSets = await options.auth.tdlibService.getOwnedStickerSets();
   const packIds: string[] = [];
+  const projects = await options.libraryService.listPacks();
 
   for (const stickerSet of stickerSets) {
+    const pending = projects.find(
+      (p) =>
+        p.publication?.accountId === state.sessionUser?.id &&
+        p.publication?.shortName.toLowerCase() ===
+          stickerSet.shortName.toLowerCase(),
+    );
+    if (pending) {
+      packIds.push(pending.id);
+      continue;
+    }
     try {
       packIds.push(await syncRemoteStickerSet(stickerSet));
     } catch (error) {

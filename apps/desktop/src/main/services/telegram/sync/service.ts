@@ -1,3 +1,5 @@
+import { compareProject } from "../pack/projectReview";
+import { hydratePackDetails } from "../../pack/repository";
 import type {
   TelegramRemoteStickerSet,
   TelegramTdlibService,
@@ -7,10 +9,7 @@ import { describeUnsupportedStickerSet } from "../auth/service";
 import { supportsTelegramMirrorEditing } from "../mirror/support";
 import { TelegramPackMediaDownloader } from "./mediaDownloader";
 import { runOwnedPackSync } from "./ownedPackSync";
-import type {
-  ActiveDownloadMap,
-  TelegramSyncServiceOptions,
-} from "./types";
+import type { ActiveDownloadMap, TelegramSyncServiceOptions } from "./types";
 import {
   hasAccessibleLocalFile,
   hasRemoteThumbnail,
@@ -101,11 +100,34 @@ export class TelegramSyncService {
         stickerSet.stickerSetId,
       );
 
+    if (
+      existingMirror?.record.telegram?.format === "video" &&
+      !options.expectedRevision
+    ) {
+      const { record, rootPath } = existingMirror;
+      const tg = record.telegram!;
+      const changed = compareProject(
+        hydratePackDetails(record, rootPath),
+        stickerSet,
+      ).rows.some(
+        (row) => row.conflict || (row.key === "cover" && !tg.coverChanged),
+      );
+      if (changed !== !!tg.remoteChanged || tg.syncState === "syncing") {
+        await this.options.libraryService.noteTelegramChanges(
+          record.id,
+          record.updatedAt,
+          changed,
+        );
+        this.emitPackSyncCompleted(record.id, stickerSet.stickerSetId);
+      }
+    }
+
     return {
       skipId:
         !options.expectedRevision &&
         existingMirror &&
-        telegramPackHasPendingEdits(existingMirror.record)
+        (existingMirror.record.telegram?.format === "video" ||
+          telegramPackHasPendingEdits(existingMirror.record))
           ? existingMirror.record.id
           : null,
       expectedRevision: options.expectedRevision,
