@@ -10,32 +10,21 @@ export function buildConversionTasks(
     (left, right) =>
       left.order - right.order || left.id.localeCompare(right.id),
   );
-  const outputRoot = path.join(details.pack.rootPath, "webm");
   const tasks: ConversionTask[] = [];
-  let iconTask: ConversionTask | null = null;
-
   for (const sticker of sortedStickers) {
     if (selectedStickerIds && !selectedStickerIds.has(sticker.id)) continue;
-    if (!sticker.absolutePath) continue;
-
-    if (sticker.id === details.pack.iconStickerId) {
-      iconTask = {
-        stickerId: sticker.id,
-        sourcePath: sticker.absolutePath,
-        mode: "icon",
-        outputPath: path.join(outputRoot, "icon.webm"),
-      };
-      continue;
-    }
-
     tasks.push({
       stickerId: sticker.id,
-      sourcePath: sticker.absolutePath,
-      mode: "sticker",
-      outputPath: path.join(outputRoot, `${sticker.id}.webm`),
+      sourcePath: sticker.sourceRelativePath
+        ? path.join(details.pack.rootPath, "source", sticker.sourceRelativePath)
+        : sticker.absolutePath,
+      mode:
+        sticker.pendingIcon ||
+        (sticker.id === details.pack.iconStickerId && !sticker.telegram)
+          ? "icon"
+          : "sticker",
+      outputPath: sticker.absolutePath,
     });
   }
-
-  if (iconTask) tasks.push(iconTask);
   return tasks;
 }

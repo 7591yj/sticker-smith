@@ -7,7 +7,11 @@ import { hashEmojiList, supportedMediaKinds } from "@sticker-smith/shared";
 
 import { resolvePackPaths } from "../pack/repository";
 import { markStickerFileReady } from "../pack/stickerFileState";
-import { sha256ForFile } from "../../utils/fsUtils";
+import {
+  isWithinDirectory,
+  pathExists,
+  sha256ForFile,
+} from "../../utils/fsUtils";
 import { nowIso } from "../../utils/timeUtils";
 
 const supportedMediaKindsSet = new Set<SourceMediaKind>(supportedMediaKinds);
@@ -40,14 +44,19 @@ function nextStickerOrder(record: StickerPackRecord) {
   return record.stickers.reduce((max, sticker) => Math.max(max, sticker.order), -1) + 1;
 }
 
-export async function importStickerFiles(record: StickerPackRecord, rootPath: string, filePaths: string[]) {
+export async function importStickerFiles(
+  record: StickerPackRecord,
+  rootPath: string,
+  filePaths: string[],
+  pendingIcon = false,
+) {
   const skipped: string[] = [];
   const imported: StickerItem[] = [];
-  const { outputRoot } = resolvePackPaths(rootPath);
-  await fs.mkdir(outputRoot, { recursive: true });
+  const { sourceRoot } = resolvePackPaths(rootPath);
+  await fs.mkdir(sourceRoot, { recursive: true });
 
   for (const filePath of filePaths) {
-    const sticker = await importStickerFile(record, outputRoot, filePath);
+    const sticker = await importStickerFile(record, sourceRoot, filePath, pendingIcon);
     if (sticker) imported.push(sticker);
     else skipped.push(filePath);
   }
@@ -55,28 +64,36 @@ export async function importStickerFiles(record: StickerPackRecord, rootPath: st
   return { imported, skipped };
 }
 
-async function importStickerFile(record: StickerPackRecord, outputRoot: string, filePath: string) {
+async function importStickerFile(
+  record: StickerPackRecord,
+  sourceRoot: string,
+  filePath: string,
+  pendingIcon: boolean,
+) {
   const kind = extToKind(filePath);
   if (!kind) return null;
 
   const id = randomUUID();
   const relativePath = stickerRelativePath(id);
-  const absolutePath = path.join(outputRoot, relativePath);
+  const sourceRelativePath = `${id}.${kind}`;
+  const absolutePath = path.join(sourceRoot, sourceRelativePath);
   await fs.copyFile(filePath, absolutePath);
-  const stat = await fs.stat(absolutePath);
+
   const now = nowIso();
   const sticker: StickerPackRecord["stickers"][number] = {
     id,
     packId: record.id,
     order: nextStickerOrder(record),
     relativePath,
+    sourceRelativePath,
+    pendingIcon: pendingIcon || undefined,
     originalFileName: path.basename(filePath),
     emojiList: [],
-    sizeBytes: stat.size,
-    sha256: await sha256ForFile(absolutePath),
+    sizeBytes: 0,
+    sha256: null,
     importedAt: now,
     updatedAt: now,
-    downloadState: "ready",
+    downloadState: "missing",
   };
   record.stickers.push(sticker);
   return { ...sticker, absolutePath };
@@ -131,8 +148,14 @@ export async function renameStickerFile(record: StickerPackRecord, rootPath: str
   const sticker = findStickerOrThrow(record, stickerId);
   const nextRelativePath = normalizeStickerRelativePath(nextRelativePathInput);
   const { outputRoot } = resolvePackPaths(rootPath);
-  await fs.mkdir(path.dirname(path.join(outputRoot, nextRelativePath)), { recursive: true });
-  await fs.rename(path.join(outputRoot, sticker.relativePath), path.join(outputRoot, nextRelativePath));
+  const target = path.resolve(outputRoot, nextRelativePath);
+  if (!isWithinDirectory(target, outputRoot) || !/\.webm$/i.test(target))
+    throw Error("Invalid output filename.");
+  if (target === path.resolve(outputRoot, sticker.relativePath)) return;
+  if (await pathExists(target))
+    throw Error("Another file already uses that name.");
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  await fs.rename(path.join(outputRoot, sticker.relativePath), target);
   sticker.relativePath = nextRelativePath;
 }
 
@@ -148,7 +171,15 @@ export async function applyConversionResult(
     sizeBytes: result.sizeBytes,
     sha256: await sha256ForFile(absolutePath),
   });
-  if (result.mode === "icon") record.iconStickerId = sticker.id;
+  if (result.mode === "icon") {
+    delete sticker.pendingIcon;
+    const previous = record.stickers.find(
+      (item) => item.id === record.iconStickerId,
+    );
+    if (previous && previous.id !== sticker.id && !previous.telegram)
+      record.stickers = record.stickers.filter((item) => item !== previous);
+    setPackIconSticker(record, rootPath, sticker.id);
+  }
   markTelegramMirrorStale(record);
 }
 

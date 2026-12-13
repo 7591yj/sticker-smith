@@ -14,7 +14,9 @@ const hoisted = vi.hoisted(() => {
     { webContents: { send: sendSecondary } },
   ]);
   const fromWebContentsMock = vi.fn(() => undefined);
-  const showOpenDialogMock = vi.fn(async () => ({ filePaths: [] }));
+  const showOpenDialogMock = vi.fn(async () => ({
+    filePaths: Array<string>(),
+  }));
 
   const settingsService = {
     getConfig: vi.fn(async () => ({ libraryRoot: "/tmp/library" })),
@@ -120,6 +122,26 @@ describe("ipc", () => {
     hoisted.registeredHandlers.clear();
     hoisted.settingsService.getConfig.mockResolvedValue({
       libraryRoot: "/tmp/library",
+    });
+  });
+
+  it("converts every imported folder item before returning the new pack", async () => {
+    registerIpc();
+    hoisted.showOpenDialogMock.mockResolvedValueOnce({
+      filePaths: ["/tmp/media"],
+    });
+    hoisted.libraryService.createPack.mockResolvedValueOnce({ id: "new" });
+    hoisted.libraryService.importDirectory.mockResolvedValueOnce({
+      imported: [{ id: "png" }, { id: "mp4" }],
+      skipped: [],
+    });
+    hoisted.converterService.convert.mockResolvedValueOnce({ converted: true });
+    await expect(
+      hoisted.registeredHandlers.get("packs.createFromDirectory")?.({}),
+    ).resolves.toEqual({ converted: true });
+    expect(hoisted.converterService.convert).toHaveBeenCalledWith({
+      packId: "new",
+      stickerIds: ["png", "mp4"],
     });
   });
 
