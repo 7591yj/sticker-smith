@@ -211,8 +211,12 @@ it("keeps the gallery interactive and saves just the first prediction after impo
     expect(document.querySelector(".contact-sheet")).toBeTruthy();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(
-      document.querySelector(".emoji-import-status")?.textContent,
+      document.querySelector(".grid-foot .import-status")?.textContent,
     ).toContain("Adding emoji");
+    expect(
+      document.querySelector(".grid-foot .import-status button")?.textContent,
+    ).toBe("Cancel");
+    expect(document.querySelector(".grid-foot .grid-tip")).toBeNull();
     expect(fillEmptyEmojis).not.toHaveBeenCalled();
     await act(async () =>
       pending.resolve({ predictions: results, learned: 0 }),
@@ -223,7 +227,10 @@ it("keeps the gallery interactive and saves just the first prediction after impo
       examples: [],
     });
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(document.querySelector(".emoji-import-status")).toBeNull();
+    expect(document.querySelector(".import-status")).toBeNull();
+    expect(document.querySelector(".grid-foot .grid-tip")?.textContent).toBe(
+      "Saved locally",
+    );
     expect(
       [...document.querySelectorAll(".caption .tags")]
         .slice(0, 3)

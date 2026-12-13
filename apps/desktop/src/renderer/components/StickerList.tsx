@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  type ReactNode,
   type Ref,
   useMemo,
   useRef,
@@ -56,6 +57,7 @@ import type {
 } from "./stickerList/types";
 
 interface Props {
+  activity?: ReactNode;
   revealSticker?: Ref<(id: string) => void>;
   packId: string;
   revision: string;
@@ -76,6 +78,7 @@ interface Props {
 }
 
 export function StickerList({
+  activity,
   revealSticker,
   packId,
   revision,
@@ -495,10 +498,13 @@ export function StickerList({
                 </button>
               </>
             )}
+            {activity}
             {canMove ? (
-              <span className="grid-tip">
-                {linked ? "Linked to Telegram" : "Saved locally"}
-              </span>
+              !activity && (
+                <span className="grid-tip">
+                  {linked ? "Linked to Telegram" : "Saved locally"}
+                </span>
+              )
             ) : (
               <button
                 className="grid-tip"

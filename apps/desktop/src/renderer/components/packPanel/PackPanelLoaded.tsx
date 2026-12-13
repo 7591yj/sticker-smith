@@ -79,6 +79,7 @@ export function PackPanelLoaded(
         <Alert severity="info">
           Telegram pack "{pack.name}" uses {pack.telegram?.format} stickers, and
           only video sticker packs are supported currently.
+          {props.activity}
         </Alert>
       ) : !stickers.length &&
         !pack.telegram &&
@@ -87,6 +88,7 @@ export function PackPanelLoaded(
         !details.canRedo ? (
         <div className="empty-sheet">
           <h2>Add your first stickers</h2>
+          {props.activity}
           <p>Select images, videos or GIFs. Your originals stay intact.</p>
           <AddMedia
             onFiles={actions.handleImportFiles}
@@ -104,6 +106,7 @@ export function PackPanelLoaded(
           }}
         >
           <StickerList
+            activity={props.activity}
             revealSticker={revealSticker}
             packId={pack.id}
             inspector={inspector}

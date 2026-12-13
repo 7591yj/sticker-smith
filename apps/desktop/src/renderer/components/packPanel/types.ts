@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type {
   StickerPack,
   StickerPackDetails,
@@ -6,6 +7,7 @@ import type {
 } from "@sticker-smith/shared";
 
 export interface PackPanelProps {
+  activity?: ReactNode;
   compactInspector?: { open: boolean; onChange: (open: boolean) => void };
   packAlerts?: {
     name: string;
