@@ -1,4 +1,4 @@
-import { finishPublication } from "./projectReview";
+import { finishPublication, uploadedMediaHash } from "./projectReview";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -155,13 +155,25 @@ export async function publishLocalPack(
   let creating = false;
   emit({ type: "publish_started", localPackId: packId });
   try {
+    let recovered;
     if (!receipt && publication) {
       const owned = await client.getOwnedStickerSets();
       const match = owned.find(
         (set) => set.shortName.toLowerCase() === shortName.toLowerCase(),
       );
       if (match) {
+        // With no creation receipt, a matching link and emoji alone cannot
+        // prove that the owned set contains the original videos in order.
         verifyRemoteContents(details, match, title, shortName);
+        for (const [index, sticker] of match.stickers.entries()) {
+          if (
+            (await uploadedMediaHash(options, sticker)) !== items[index]?.sha256
+          )
+            throw Error(
+              "Telegram media differs from the interrupted upload. The draft was kept.",
+            );
+        }
+        recovered = match;
         receipt = { id: match.stickerSetId, signature, coverDone: !cover };
         await saveReceipt(file, receipt);
       }
@@ -192,7 +204,8 @@ export async function publishLocalPack(
       await saveReceipt(file, receipt);
       await options.review?.confirmUpload();
     }
-    let remote = await syncService.getRemoteStickerSetOrThrow(receipt.id);
+    let remote =
+      recovered ?? (await syncService.getRemoteStickerSetOrThrow(receipt.id));
     verifyRemoteContents(details, remote, title, shortName);
     if (prior) options.review?.verifyRemote(remote);
     const existing = await libraryService.findPackByTelegramStickerSetId(
