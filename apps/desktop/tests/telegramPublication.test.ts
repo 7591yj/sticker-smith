@@ -615,6 +615,12 @@ it("unlocks an interrupted first upload only after confirming the link is unused
     pending,
   );
   const input = { packId, revision: saved.pack.updatedAt };
+  const reopened = new LibraryService(settings);
+  await expect(
+    reopened.renamePack({ packId, name: "Changed" }),
+  ).rejects.toThrow(/unlock/);
+  await expect(reopened.deletePack({ packId })).rejects.toThrow(/unlock/);
+  expect((await reopened.getPack(packId)).pack.updatedAt).toBe(input.revision);
   vi.spyOn(client, "getOwnedStickerSets")
     .mockResolvedValueOnce([remoteSet()])
     .mockResolvedValue([]);
@@ -631,6 +637,7 @@ it("unlocks an interrupted first upload only after confirming the link is unused
   expect((await library.getPack(packId)).pack.publication).toEqual(pending);
   await unlockUnsentDraft(mutations, input);
   expect((await library.getPack(packId)).pack.publication).toBeUndefined();
+  await reopened.renamePack({ packId, name: "Changed" });
   expect(create).not.toHaveBeenCalled();
   await expect(unlockUnsentDraft(mutations, input)).rejects.toThrow(
     /status changed/,

@@ -107,15 +107,19 @@ export class LibraryService {
       rootPath: string,
       changes: OutputChange[],
     ) => Promise<void> | void | false,
-    historyAction?: Edit | UpdateSnapshot,
+    historyAction?: Edit | UpdateSnapshot | "publication",
     guard?: DraftGuard,
   ) {
     return this.repo.withPackMutationLock(packId, async () => {
       const { record, rootPath } = await this.repo.readPackRecordById(packId);
       const revision = record.updatedAt;
       guard?.(revision);
+      if (record.publication && historyAction !== "publication")
+        throw Error(
+          "Resume the interrupted upload or unlock the draft before editing.",
+        );
       const previous =
-        typeof historyAction === "string"
+        typeof historyAction === "string" && historyAction !== "publication"
           ? { edit: historyAction, record: structuredClone(record) }
           : null;
       const changes: OutputChange[] = [];
@@ -234,12 +238,16 @@ export class LibraryService {
     details: StickerPackDetails,
     publication: StickerPackRecord["publication"],
   ) {
-    return this.mutatePackRecord(details.pack.id, (record) => {
-      if (record.updatedAt !== details.pack.updatedAt)
-        throw Error("Project changed. Review it again.");
-      record.publication = publication;
-      if (publication) record.telegramShortName = publication.shortName;
-    });
+    return this.mutatePackRecord(
+      details.pack.id,
+      (record) => {
+        if (record.updatedAt !== details.pack.updatedAt)
+          throw Error("Project changed. Review it again.");
+        record.publication = publication;
+        if (publication) record.telegramShortName = publication.shortName;
+      },
+      "publication",
+    );
   }
 
   // Commit a main-process review plan only if the source still matches the review.
@@ -268,6 +276,7 @@ export class LibraryService {
           return item;
         });
       },
+      "publication",
     );
   }
 
