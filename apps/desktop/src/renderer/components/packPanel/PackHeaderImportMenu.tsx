@@ -8,8 +8,8 @@ import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
+import { shortcutLabel } from "../CommandCenter";
 import { appTokens } from "../../../theme/appTokens";
-import { panelPrimaryButtonSx } from "./packPanelStyles";
 
 export function PackHeaderImportMenu({
   disabled,
@@ -40,39 +40,19 @@ export function PackHeaderImportMenu({
     <>
       <ButtonGroup
         size="small"
-        variant="contained"
-        disableElevation
+        variant="outlined"
+        color="inherit"
         disabled={disabled}
-        sx={{
-          borderRadius: appTokens.shape.radius.control,
-          overflow: "hidden",
-          boxShadow: "none",
-          "& .MuiButton-root": {
-            ...panelPrimaryButtonSx,
-            minHeight: 34,
-            borderRadius: 0,
-            boxShadow: "none",
-            whiteSpace: "nowrap",
-          },
-          "& .MuiButton-root:first-of-type": {
-            borderTopLeftRadius: appTokens.shape.radius.control,
-            borderBottomLeftRadius: appTokens.shape.radius.control,
-          },
-          "& .MuiButton-root:last-of-type": {
-            minWidth: 0,
-            p: "4px",
-            borderTopRightRadius: appTokens.shape.radius.control,
-            borderBottomRightRadius: appTokens.shape.radius.control,
-          },
-        }}
+        className="add-stickers"
       >
         <Button
           startIcon={<AddIcon sx={{ fontSize: appTokens.sizes.icon.action }} />}
           disabled={disabled}
-          title="Add sticker files to this pack"
+          aria-label="Add stickers"
+          title={"Add sticker files to this pack  " + shortcutLabel("o")}
           onClick={onImportFiles}
         >
-          {appTokens.copy.actions.import}
+          <span>Add stickers</span>
         </Button>
         <Button
           disabled={disabled}

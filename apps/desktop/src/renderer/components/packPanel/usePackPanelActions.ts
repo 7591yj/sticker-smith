@@ -34,6 +34,7 @@ function useStickerImportActions(
   runPackAction: PackActionRunner,
   refreshDetails: PackPanelProps["refreshDetails"],
   setDetails: PackPanelProps["setDetails"],
+  refreshPacks: PackPanelProps["refreshPacks"],
 ) {
   const convertImportedStickers = useCallback(
     async (importResult: ImportResult, currentPackId: string) => {
@@ -47,8 +48,9 @@ function useStickerImportActions(
         stickerIds,
       });
       setDetails(next);
+      await refreshPacks();
     },
-    [refreshDetails, setDetails],
+    [refreshDetails, setDetails, refreshPacks],
   );
 
   const handleImportFiles = useCallback(async () => {
@@ -95,10 +97,10 @@ function usePackManagementActions({
   setRenaming,
 }: Omit<UsePackPanelActionsInput, "packId">) {
   const handleDelete = useCallback(async () => {
-    if (!details || details.pack.source === "telegram") return;
+    if (!details || details.pack.telegram) return;
     await window.stickerSmith.packs.delete({ packId: details.pack.id });
-    const next = await refreshPacks();
-    setSelectedPackId(next[0]?.id ?? null);
+    await refreshPacks();
+    setSelectedPackId(null);
     setDetails(null);
   }, [details, refreshPacks, setSelectedPackId, setDetails]);
 
@@ -139,6 +141,7 @@ export function usePackPanelActions({
     runPackAction,
     refreshDetails,
     setDetails,
+    refreshPacks,
   );
   const folderActions = useStickerFolderActions(runPackAction);
   const managementActions = usePackManagementActions({
