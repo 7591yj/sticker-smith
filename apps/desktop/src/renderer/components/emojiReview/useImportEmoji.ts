@@ -6,7 +6,10 @@ import {
   suggestAfterImport,
   type ImportBatch,
 } from "./importSuggestions";
-import { readImportPreference } from "./importPreferences";
+import {
+  onImportSourceChange,
+  readImportPreference,
+} from "./importPreferences";
 import { canSharePreview } from "./agentRequest";
 
 export function useImportEmoji({
@@ -30,6 +33,18 @@ export function useImportEmoji({
     setSaving(false);
     setCompleted(0);
   }, [batch]);
+
+  useEffect(
+    () =>
+      onImportSourceChange(() => {
+        active.current?.abort();
+        setQueue([]);
+        setCompleted(0);
+        setNotice("");
+        setSaving(false);
+      }),
+    [],
+  );
 
   // Only one inference request runs at a time. A second import can finish
   // conversion while the first pack is still being tagged.

@@ -185,6 +185,48 @@ it("opens app settings with the comma shortcut and only opts into preview sharin
   }
 });
 
+it("stops sharing when the import source is disabled and ignores late picks", async () => {
+  installStickerSmithMock({
+    getState: async () => createDisconnectedTelegramState(),
+    syncOwnedPacks: vi.fn(),
+    get: async () => details,
+  });
+  const pending = Promise.withResolvers<{ assignments: typeof results }>();
+  const suggestEmoji = vi.fn(() => pending.promise);
+  const cancelAutoFill = vi.fn().mockResolvedValue(undefined);
+  const fillEmptyEmojis = vi.fn();
+  Object.assign(window.stickerSmith, {
+    stickers: {
+      suggestEmoji,
+      cancelAutoFill,
+      fillEmptyEmojis,
+      onAutoFillProgress: () => () => {},
+    },
+  });
+  Object.assign(window.stickerSmith.packs, {
+    createFromFiles: async () => details,
+  });
+  const choice = { source: "codex", sharePreviews: true } as const;
+  storeImportPreference(choice);
+  const { root } = await renderApp();
+  try {
+    const choose = [...document.querySelectorAll("button")].find((b) =>
+      b.textContent?.startsWith("Choose files"),
+    );
+    await act(async () => choose!.click());
+    expect(suggestEmoji).toHaveBeenCalledOnce();
+    act(() => storeImportPreference(choice));
+    expect(cancelAutoFill).not.toHaveBeenCalled();
+    act(() => storeImportPreference({ source: "off" }));
+    expect(cancelAutoFill).toHaveBeenCalledOnce();
+    await act(async () => pending.resolve({ assignments: results }));
+    expect(fillEmptyEmojis).not.toHaveBeenCalled();
+    expect(document.querySelector(".import-status")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("keeps the gallery interactive and saves just the first prediction after import", async () => {
   let current = details;
   let created = false;

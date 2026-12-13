@@ -22,6 +22,25 @@ export function readImportPreference() {
   }
 }
 
+// The storage event does not fire in the window that saved the preference.
+const listeners = new Set<() => void>();
+
+export function onImportSourceChange(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 export function storeImportPreference(value: ImportPreference) {
+  const previous = readImportPreference();
   localStorage.setItem(key, JSON.stringify(value));
+  if (
+    previous.source !== value.source ||
+    (previous.source === "mcp" &&
+      value.source === "mcp" &&
+      previous.connectionId !== value.connectionId)
+  ) {
+    for (const listener of listeners) listener();
+  }
 }
