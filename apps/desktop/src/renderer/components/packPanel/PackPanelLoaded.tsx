@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Alert, Box, Button } from "@mui/material";
 import type { StickerPackDetails } from "@sticker-smith/shared";
 import { RenameDialog } from "../RenameDialog";
+import { useManualEmojiEdit } from "../emojiReview/manualEditing";
 import { StickerList } from "../StickerList";
 import { TelegramPublishDialog } from "../TelegramPublishDialog";
 import { PackPanelHeader } from "./PackPanelHeader";
@@ -26,6 +27,7 @@ export function PackPanelLoaded(
   const [review, setReview] = useState(
     () => !!(pack.publication || pack.telegram?.inFlight),
   );
+  useManualEmojiEdit(pack.id, review || !!props.reviewRequested);
   const locked =
     !!pack.publication || props.telegramUpdating || props.telegramPublishing;
   const unsupported = pack.telegram?.syncState === "unsupported";
@@ -79,6 +81,7 @@ export function PackPanelLoaded(
         <Alert severity="info">
           Telegram pack "{pack.name}" uses {pack.telegram?.format} stickers, and
           only video sticker packs are supported currently.
+          {props.activity}
         </Alert>
       ) : !stickers.length &&
         !pack.telegram &&
@@ -87,6 +90,7 @@ export function PackPanelLoaded(
         !details.canRedo ? (
         <div className="empty-sheet">
           <h2>Add your first stickers</h2>
+          {props.activity}
           <p>Select images, videos or GIFs. Your originals stay intact.</p>
           <AddMedia
             onFiles={actions.handleImportFiles}
@@ -104,6 +108,7 @@ export function PackPanelLoaded(
           }}
         >
           <StickerList
+            activity={props.activity}
             revealSticker={revealSticker}
             packId={pack.id}
             inspector={inspector}

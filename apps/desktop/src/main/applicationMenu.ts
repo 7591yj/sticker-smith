@@ -41,13 +41,16 @@ export function installApplicationMenu() {
 
 function buildMenu(connected: boolean) {
   const mac = process.platform === "darwin";
-  const agent: MenuItemConstructorOptions = {
-    label: agentLabel(connected) + "…",
-    click: (_, window) => {
-      if (window instanceof BrowserWindow)
-        window.webContents.send("workspace.command", agentCommand);
-    },
-  };
+  const action = (label: string, command: string) =>
+    ({
+      label: label + "…",
+      click: (_, window) => {
+        if (window instanceof BrowserWindow)
+          window.webContents.send("workspace.command", command);
+      },
+    }) satisfies MenuItemConstructorOptions;
+  const agent = action(agentLabel(connected), agentCommand);
+  const settings = { ...item(","), label: workspaceShortcuts[","] + "…" };
   const separator = { type: "separator" } as const;
   const template: MenuItemConstructorOptions[] = [
     {
@@ -56,7 +59,7 @@ function buildMenu(connected: boolean) {
         item("n"),
         item("o"),
         item("shift+e"),
-        ...(!mac ? [separator, agent] : []),
+        ...(!mac ? [separator, settings, agent] : []),
         separator,
         { role: mac ? "close" : "quit" },
       ],
@@ -100,6 +103,7 @@ function buildMenu(connected: boolean) {
       submenu: [
         { role: "about" },
         separator,
+        settings,
         agent,
         separator,
         { role: "services" },

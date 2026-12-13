@@ -6,6 +6,7 @@ import {
   useState,
   type MouseEvent,
 } from "react";
+import { useImportEmoji } from "../emojiReview/useImportEmoji";
 import type { StickerPack } from "@sticker-smith/shared";
 import { appTokens } from "../../../theme/appTokens";
 
@@ -168,6 +169,7 @@ export function useLibraryModel({
     setSelectedPackId(pack.id);
     setCreateDialogOpen(false);
   };
+  const importEmoji = useImportEmoji({ refreshDetails, refreshPacks });
   const currentSelection = useRef(selectedPackId);
   currentSelection.current = selectedPackId;
   const importProject = async (folder: boolean) => {
@@ -177,6 +179,7 @@ export function useLibraryModel({
       : window.stickerSmith.packs.createFromFiles());
     if (result) {
       await refreshPacks();
+      importEmoji.enqueue(result);
       if (currentSelection.current === before) {
         setQuery("");
         setSelectedPackId(result.pack.id);
@@ -192,6 +195,7 @@ export function useLibraryModel({
   };
 
   return {
+    importEmoji,
     query,
     setQuery,
     ...groups,

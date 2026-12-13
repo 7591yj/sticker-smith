@@ -6,6 +6,7 @@ import {
   autoFillIdSchema,
   autoFillSchema,
   shareSchema,
+  sampleImportSchema,
   connectionSchema,
   planSchema,
   approvalSchema,
@@ -40,6 +41,7 @@ import {
   setPackIconSchema,
   updateTelegramPackSchema,
 } from "@sticker-smith/shared";
+import { sampleImport } from "./mcp/sampleImport";
 import { createReviewHost } from "./mcp/host";
 import { draftCommands } from "./draftCommands";
 import { mainProcessDialogStrings } from "./config/windowConfig";
@@ -47,7 +49,7 @@ import { createBroadcastEmitter } from "./ipc/eventBus";
 import { ConverterService } from "./services/converter/service";
 import { LibraryService } from "./services/library/service";
 import { createPersonalizer } from "./services/personalize";
-import { autoFill } from "./services/autoFill";
+import { autoFill, suggestEmoji } from "./services/autoFill";
 import { SettingsService } from "./services/settingsService";
 import { ShellService } from "./services/shellService";
 import { TelegramSecretsService } from "./services/telegram/secrets/service";
@@ -349,14 +351,22 @@ function registerPackIpc() {
 }
 
 function registerStickerIpc() {
-  const fills = new WeakMap<IpcMainInvokeEvent["sender"], { jobId: string; controller: AbortController }>();
+  const createJobs = () => new WeakMap<IpcMainInvokeEvent["sender"], { jobId: string; controller: AbortController }>();
+  const manualJobs = createJobs();
+  const importJobs = createJobs();
   safeHandle("stickers.cancelAutoFill", ({ sender }, id: unknown) => {
-    const job = fills.get(sender);
-    if (job?.jobId === autoFillIdSchema.parse(id)) job.controller.abort();
+    const jobId = autoFillIdSchema.parse(id);
+    for (const jobs of [manualJobs, importJobs]) {
+      const job = jobs.get(sender);
+      if (job?.jobId === jobId) job.controller.abort();
+    }
   });
-  safeHandle("stickers.autoFill", async ({ sender }, input: unknown) => {
+  const run = (operation: typeof autoFill) => async ({ sender }: IpcMainInvokeEvent, input: unknown) => {
     const request = autoFillSchema.parse(input);
-    if (fills.has(sender)) throw Error("An emoji fill is already running.");
+    const fills = operation === autoFill ? manualJobs : importJobs;
+    const current = fills.get(sender);
+    if (current && !current.controller.signal.aborted)
+      throw Error("An emoji fill is already running.");
     const { jobId } = request;
     const controller = new AbortController();
     const cancel = () => controller.abort();
@@ -365,23 +375,27 @@ function registerStickerIpc() {
     sender.once("did-start-loading", cancel);
     sender.once("render-process-gone", cancel);
     try {
-      return await autoFill(libraryService, request, controller.signal, (completed) => {
+      return await operation(libraryService, request, controller.signal, (completed) => {
         if (!controller.signal.aborted) sender.send("stickers.autoFillProgress", jobId, completed);
       });
     } catch (error) {
       if (controller.signal.aborted) return null;
       throw error;
     } finally {
-      fills.delete(sender);
+      if (fills.get(sender)?.controller === controller) fills.delete(sender);
       sender.off("destroyed", cancel);
       sender.off("did-start-loading", cancel);
       sender.off("render-process-gone", cancel);
     }
-  });
+  };
+  safeHandle("stickers.autoFill", run(autoFill));
+  safeHandle("stickers.suggestEmoji", run(suggestEmoji));
   const personalize = createPersonalizer(libraryService);
-  safeHandle("stickers.personalize", (_event, input: unknown) =>
-    personalize(personalizeSchema.nullable().parse(input)),
-  );
+  const personalizeImport = createPersonalizer(libraryService);
+  safeHandle("stickers.personalize", (_event, input: unknown, scope: unknown) => {
+    const predict = scope === "import" ? personalizeImport : personalize;
+    return predict(personalizeSchema.nullable().parse(input));
+  });
   safeHandle("stickers.importFiles", async (_event, input: unknown) =>
     importStickerFiles(input),
   );
@@ -448,6 +462,33 @@ function registerReview(onAgentConnection?: (connected: boolean) => void) {
     args: app.isPackaged ? ["--mcp"] : [app.getAppPath(), "--mcp"],
   }));
   safeHandle("review.state", () => host.state());
+  const sampling = new WeakMap<IpcMainInvokeEvent["sender"], AbortController>();
+  safeHandle("review.sampleImport", async ({ sender }, input: unknown) => {
+    sampling.get(sender)?.abort();
+    if (input === null) return [];
+    const request = sampleImportSchema.parse(input);
+    const { sampler } = host.active(request.connectionId);
+    if (!sampler) throw Error("This client does not support sampling.");
+    const job = new AbortController();
+    const cancel = () => job.abort();
+    sampling.set(sender, job);
+    sender.once("destroyed", cancel);
+    sender.once("did-start-loading", cancel);
+    sender.once("render-process-gone", cancel);
+    try {
+      const results = await sampleImport(libraryService, sampler, request, job.signal);
+      host.active(request.connectionId);
+      return results;
+    } catch {
+      if (job.signal.aborted) return [];
+      throw Error("Could not get emoji from the connected client.");
+    } finally {
+      if (sampling.get(sender) === job) sampling.delete(sender);
+      sender.off("destroyed", cancel);
+      sender.off("did-start-loading", cancel);
+      sender.off("render-process-gone", cancel);
+    }
+  });
   safeHandle("review.disconnect", (_event, input: unknown) => {
     const { connectionId } = connectionSchema.parse(input);
     const connection = host.active(connectionId);

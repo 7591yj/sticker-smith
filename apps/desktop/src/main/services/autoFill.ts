@@ -11,7 +11,7 @@ import {
   rankedEmoji,
 } from "../../emojiSuggestions";
 import type { LibraryService } from "./library/service";
-import { previewStrip, validatedMedia } from "./emojiPreviews";
+import { preparePreviewBatch } from "./emojiPreviews";
 import { predictLocal } from "./personalize";
 import { askAgent } from "./emojiAgents";
 
@@ -44,11 +44,12 @@ function selection(
   });
 }
 
-export async function autoFill(
-  library: Pick<LibraryService, "getPack" | "fillEmptyEmojis">,
+export async function suggestEmoji(
+  library: Pick<LibraryService, "getPack">,
   input: AutoFillInput,
   signal: AbortSignal,
   progress: (completed: number) => void,
+  strict = false,
 ) {
   const { packId, limit } = input;
   const details = await library.getPack(packId);
@@ -61,26 +62,20 @@ export async function autoFill(
   if (input.source !== "local") {
     result.source = directAgents[input.source].label;
     for (let i = 0; i < targets.length; i += 6) {
-      const batch = targets.slice(i, i + 6);
-      const previews = [];
-      for (const item of batch) {
-        signal.throwIfAborted();
-        try {
-          const { output, backend } = await validatedMedia(details, item);
-          previews.push((await previewStrip(output, backend)).data);
-        } catch {
-          throw Error(
-            "A selected preview changed or could not be decoded. Recheck the pack.",
-          );
-        }
-      }
-      checkRevision(
-        input,
-        (await library.getPack(packId)).pack.updatedAt,
+      const targetsInBatch = targets.slice(i, i + 6);
+      const batch = await preparePreviewBatch(
+        library,
+        details,
+        targetsInBatch,
         signal,
+        strict,
       );
+      if (!batch.length) {
+        progress(i + targetsInBatch.length);
+        continue;
+      }
       const choices = await askAgent(
-        previews,
+        batch.map(({ image }) => image.data),
         signal,
         input.source,
         input.model,
@@ -90,7 +85,7 @@ export async function autoFill(
         if (emojis.length)
           result.assignments.push({ stickerId: item.id, emojis });
       });
-      progress(i + batch.length);
+      progress(i + targetsInBatch.length);
     }
   } else {
     const vision = await predictLocal(
@@ -127,7 +122,20 @@ export async function autoFill(
         result.assignments.push({ stickerId: item.id, emojis });
     }
   }
+  // Read-only import predictions are matched to unchanged media at save time.
   signal.throwIfAborted();
+  return result;
+}
+
+export async function autoFill(
+  library: Pick<LibraryService, "getPack" | "fillEmptyEmojis">,
+  input: AutoFillInput,
+  signal: AbortSignal,
+  progress: (completed: number) => void,
+) {
+  const result = await suggestEmoji(library, input, signal, progress, true);
+  const { packId } = input;
+  checkRevision(input, (await library.getPack(packId)).pack.updatedAt, signal);
   if (result.assignments.length) {
     await library.fillEmptyEmojis(
       { packId, assignments: result.assignments },

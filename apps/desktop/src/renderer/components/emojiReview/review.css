@@ -169,3 +169,104 @@
 .emoji-review .MuiDialogActions-root .review-undo {
   margin-right: auto;
 }
+.MuiDialog-paper.emoji-settings {
+  width: 548px;
+}
+.import-options {
+  display: grid;
+  grid-template-columns: 166px minmax(0, 1fr);
+}
+.import-options [role="radiogroup"] {
+  background: var(--well);
+  border-right: 1px solid var(--edge);
+  padding: 10px 7px;
+}
+.import-options label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 4px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.import-options label:hover {
+  background: var(--hover);
+}
+.import-options label:has(:checked) {
+  background: var(--selected);
+}
+.import-options label:has(:disabled) {
+  cursor: default;
+  background: none;
+  color: #a5a9b1;
+}
+.import-options input {
+  margin: 0;
+  cursor: inherit;
+}
+.import-options label:has(input:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.import-options input:focus-visible {
+  outline: none;
+}
+.import-options small {
+  margin-left: auto;
+  font-size: 11px;
+  cursor: help;
+}
+.import-detail {
+  padding: 17px 20px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.import-detail h3 {
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+.import-detail strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+.import-sharing {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 13px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.import-sharing svg {
+  color: var(--blue);
+}
+@media (max-width: 510px) {
+  .import-options {
+    grid-template-columns: 1fr;
+  }
+  .import-options [role="radiogroup"] {
+    border-right: none;
+    border-bottom: 1px solid var(--edge);
+  }
+}
+.emoji-review .review-settings {
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  border-radius: 4px;
+}
+.emoji-review .review-settings:hover {
+  background: var(--hover);
+}
+.emoji-review .review-settings svg {
+  color: inherit;
+}
+.emoji-review.complete .review-settings {
+  margin-left: auto;
+}

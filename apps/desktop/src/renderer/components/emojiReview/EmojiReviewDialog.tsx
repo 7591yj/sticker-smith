@@ -3,6 +3,9 @@ import type { StickerItem } from "@sticker-smith/shared";
 import Alert from "@mui/material/Alert";
 import CheckCircleOutline from "@mui/icons-material/CheckCircleOutline";
 import TagFaces from "@mui/icons-material/TagFaces";
+import Tune from "@mui/icons-material/Tune";
+import Tooltip from "@mui/material/Tooltip";
+import { EmojiSettings } from "./EmojiSettings";
 import Undo from "@mui/icons-material/Undo";
 import "./review.css";
 import Button from "@mui/material/Button";
@@ -77,6 +80,7 @@ export default function EmojiReviewDialog({
   const existingGrant = connection?.grants.find((g) => g.packId === packId);
   const [history, setHistory] = useState(readHistory);
   const [aliases, setAliases] = useState(() => readAliases(packId));
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [steps, setSteps] = useState<Step[]>([]);
   const [focus, setFocus] = useState<string>();
   const [picking, setPicking] = useState<string>();
@@ -234,10 +238,22 @@ export default function EmojiReviewDialog({
         Review emoji
         {!complete && (
           <span className="review-count" role="status">
-            {pending.length} left · {approved.length} to save
+            {pending.length > 0 && pending.length + " left · "}
+            {approved.length} to save
           </span>
         )}
+        <Tooltip title="Emoji settings" describeChild>
+          <button
+            className="review-settings"
+            aria-label="Emoji settings"
+            disabled={saving}
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Tune fontSize="small" />
+          </button>
+        </Tooltip>
       </DialogTitle>
+      {settingsOpen && <EmojiSettings onClose={() => setSettingsOpen(false)} />}
       <DialogContent>
         {complete ? (
           <div className="review-complete" role="status">

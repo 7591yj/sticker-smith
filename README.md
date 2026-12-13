@@ -104,6 +104,35 @@ profile and library. Development builds also enable it automatically when
 inside that home. This avoids macOS keychain prompts. Telegram credential
 storage is disabled during these tests.
 
+## Automatic emoji selection after import
+
+Open **Settings** from the application menu on macOS (⌘,) or the File menu
+on Windows or Linux (Ctrl+,). **Emoji settings** in the **Add stickers**
+dropdown and command palette opens the same window.
+Automatic selection starts off. Choose a source and save the setting once
+for all packs on this device.
+
+- **Local model** uses the [optional vision model](scripts/emoji-review.md)
+  on this device. If it is unavailable, the app checks filenames, aliases
+  and enabled learning preferences.
+- **Codex** or **Claude Code** sends previews of new stickers on every
+  import using the signed-in CLI and your provider allowance. Codex uses
+  GPT-6.3 Astra and Claude Code uses its default model.
+- **MCP** sends numbered previews to the selected connection if the client
+  supports image sampling. The client may ask for approval, forward images
+  to its provider or charge for use. This setting grants no project access.
+  After reconnecting, select the new connection in **Emoji settings**.
+
+Import files or a folder into a new or existing pack. After conversion,
+the gallery stays open while Sticker Smith saves the first match for each
+new, untagged sticker. Stickers with no match stay blank. Click an emoji
+under a sticker to change it, or use **Undo** to reverse the automatic
+batch. Stickers you tag or replace while the model runs keep your changes.
+**Cancel** stops remaining requests. Images already sent cannot be recalled.
+
+Switch the setting to **Off** to stop automatic selection. You can still use
+**Review emoji** and **Auto-fill emoji** from the gallery.
+
 ## Offline emoji review
 
 After importing a folder, open **Review emoji** in the sticker toolbar. The
@@ -115,8 +144,8 @@ pauses learning in review. The app remembers your choice of Local or Manual.
 
 Select a suggestion to accept it and advance, choose emoji manually, or skip.
 **Fill empty only** stages local matches and skips stickers with agent
-proposals in Agent-assisted mode. Select a thumbnail in the list to revisit a choice. **Undo** reverses one step,
-including a whole fill. **Save** writes all choices together and checks again
+proposals in Agent-assisted mode. Select a thumbnail to revisit a choice.
+**Undo** reverses one step, including a whole fill. **Save** writes all choices together and checks again
 that the stickers are empty. Discarding a review leaves tags untouched.
 
 **Pack aliases and learning** lets you map a filename word to an emoji for

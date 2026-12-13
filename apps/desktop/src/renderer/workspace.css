@@ -857,7 +857,7 @@ input:focus-visible {
   gap: 5px;
   font-variant-numeric: tabular-nums;
 }
-.grid-foot [role="status"] {
+.grid-foot > [role="status"] {
   white-space: nowrap;
   flex: none;
 }
@@ -884,6 +884,60 @@ input:focus-visible {
   border-left: 1px solid var(--line);
   padding-left: 12px;
   margin-left: 6px;
+}
+.import-status,
+.import-label,
+.import-status button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.import-status {
+  color: var(--muted);
+  -webkit-app-region: no-drag;
+}
+.grid-foot .import-status,
+.topbar .import-status {
+  border-left: 1px solid var(--line);
+  padding-left: 10px;
+  margin-left: 5px;
+}
+.import-label > :first-child,
+.import-status button {
+  flex: none;
+  color: var(--blue);
+}
+.import-label > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.import-status button {
+  height: 26px;
+  padding: 0 5px;
+  border-radius: 4px;
+}
+.import-status button:hover {
+  background: var(--hover);
+}
+.import-status button svg {
+  display: none;
+}
+@container (max-width: 600px) {
+  .grid-foot:has(.import-status) .icon-tool span {
+    display: none;
+  }
+}
+@container (max-width: 650px) {
+  .grid-foot:has(.import-status) button.grid-tip,
+  .grid-foot .import-status button span {
+    display: none;
+  }
+  .grid-foot .import-status button svg {
+    display: block;
+  }
 }
 input[type="range"] {
   appearance: none;
@@ -1167,8 +1221,10 @@ input[type="range"]::-webkit-slider-thumb {
   .tools .MuiInputBase-root .MuiSelect-select {
     padding-inline: 7px 21px;
   }
+}
+@container (max-width: 505px) {
   .grid-foot input {
-    width: 66px;
+    width: 60px;
   }
 }
 @media (max-width: 1180px) {

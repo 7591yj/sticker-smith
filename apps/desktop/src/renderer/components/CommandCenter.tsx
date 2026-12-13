@@ -281,7 +281,7 @@ function KeyboardGuide({ close }: { close: () => void }) {
 }
 
 function allowedAtTarget(shortcut: string, target: HTMLElement | null) {
-  if (["k", "b", "i", "/", agentCommand].includes(shortcut)) return true;
+  if (["k", "b", "i", "/", ",", agentCommand].includes(shortcut)) return true;
   return (
     !target?.isContentEditable &&
     !target?.closest('textarea,select,input:not([type=range]),[role="textbox"]')

@@ -28,6 +28,7 @@ import type {
 
 const stickerSmith: StickerSmithApi = {
   review: {
+    sampleImport: (input) => ipcRenderer.invoke("review.sampleImport", input),
     launchConfig: () => ipcRenderer.invoke("review.launchConfig"),
     state: () => ipcRenderer.invoke("review.state"),
     disconnect: (input) => ipcRenderer.invoke("review.disconnect", input),
@@ -154,7 +155,8 @@ const stickerSmith: StickerSmithApi = {
       ipcRenderer.invoke("stickers.importDirectory", input),
     setEmojis: (input: SetStickerEmojisInput): Promise<StickerPackDetails> =>
       ipcRenderer.invoke("stickers.setEmojis", input),
-    personalize: (input) => ipcRenderer.invoke("stickers.personalize", input),
+    personalize: (input, scope) => ipcRenderer.invoke("stickers.personalize", input, scope),
+    suggestEmoji: (input) => ipcRenderer.invoke("stickers.suggestEmoji", input),
     autoFill: (input) => ipcRenderer.invoke("stickers.autoFill", input),
     cancelAutoFill: (jobId) => ipcRenderer.invoke("stickers.cancelAutoFill", jobId),
     onAutoFillProgress: (listener) => {

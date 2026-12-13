@@ -3,10 +3,11 @@ import Box from "@mui/material/Box";
 import CssBaseline from "@mui/material/CssBaseline";
 import { ThemeProvider } from "@mui/material/styles";
 import { ConversionFailureDialog } from "./components/ConversionFailureDialog";
-import { ConversionStatus } from "./components/ConversionStatus";
+import { importStatus } from "./components/ImportStatus";
 import { SidebarControls } from "./components/packPanel/PackPanelHeader";
 import { PackPanel } from "./components/PackPanel";
 import { useLibraryModel } from "./components/library/useLibraryModel";
+import { EmojiSettingsCommand } from "./components/emojiReview/EmojiSettings";
 import { CommandCenter } from "./components/CommandCenter";
 import { LibraryView, NewPack } from "./components/ProjectLibrary";
 import { SyncWarningDialog } from "./components/SyncWarningDialog";
@@ -45,7 +46,13 @@ function useLibrary(
       appState.setSelectedPackId(id);
     },
   };
-  return { props, model: useLibraryModel(props), reviewId, setReviewId };
+  const model = useLibraryModel(props);
+  const activity = importStatus(
+    appState.conversionEvents[0],
+    model.importEmoji,
+    appState.selectedPackId,
+  );
+  return { props, model, reviewId, setReviewId, activity };
 }
 
 function MainPanel({
@@ -68,6 +75,8 @@ function MainPanel({
     >
       <PackPanel
         key={details?.pack.id ?? "welcome"}
+        activity={library.activity}
+        onImported={library.model.importEmoji.enqueue}
         compactInspector={library.model.compactInspector}
         packAlerts={appState.packs
           .filter(
@@ -229,6 +238,7 @@ export function App() {
         }}
       >
         <CommandCenter>
+          <EmojiSettingsCommand />
           <div className="workspace">
             <LibraryView {...library} />
             <div className="work-area">
@@ -243,6 +253,7 @@ export function App() {
                       />
                     )}
                     <strong>Sticker Smith</strong>
+                    {library.activity}
                   </header>
                   <NewPack {...library} />
                 </>
@@ -250,10 +261,6 @@ export function App() {
             </div>
           </div>
         </CommandCenter>
-        <ConversionStatus
-          events={appState.conversionEvents}
-          converting={appState.converting}
-        />
       </Box>
       <LibraryMenus {...library} />
       <LibraryDialogs {...library} />

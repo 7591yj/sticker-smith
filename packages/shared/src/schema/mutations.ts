@@ -91,6 +91,7 @@ export const fillEmptyEmojisSchema = z.object({
       z.object({
         stickerId: stickerIdSchema,
         emojis: telegramRequiredEmojiListSchema,
+        expectedSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
       }),
     )
     .min(1),
