@@ -154,7 +154,7 @@ export class ShellService {
       throw error;
     }
 
-    if (input.profile)
+    if (input.profile && !details.pack.publication)
       await this.libraryService.saveExportProfile(input.packId, input.profile);
     return targetRoot;
   }
