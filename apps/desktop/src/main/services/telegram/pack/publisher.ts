@@ -1,188 +1,110 @@
-import type { PublishLocalPackInput, StickerPackDetails } from "@sticker-smith/shared";
-
+import { createHash, randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import {
+  telegramPublicationReceiptSchema,
+  type PublishLocalPackInput,
+} from "@sticker-smith/shared";
+import { pathExists } from "../../../utils/fsUtils";
 import { describeTdlibError } from "../auth/service";
 import type { TelegramPackMutationServiceOptions } from "./mutationTypes";
 import {
-  assertStickerHasEmojis,
-  ensureStickerFileExists,
   getIconSticker,
-  getStickerStickers,
   validateTelegramPackStickers,
-} from "./mutationUtils";
-import { findSticker } from "../../../utils/stickerQueries";
+  verifyRemoteContents,
+} from "./updateStickers";
 
-export class TelegramPackPublisher {
-  constructor(private readonly options: TelegramPackMutationServiceOptions) {}
+async function readReceipt(file: string, signature: string) {
+  if (!(await pathExists(file))) return null;
+  const receipt = telegramPublicationReceiptSchema.parse(
+    JSON.parse(await fs.readFile(file, "utf8")),
+  );
+  if (receipt.signature !== signature) {
+    throw Error(
+      "This name was previously published with different content. Sync the existing Telegram set before editing.",
+    );
+  }
+  return receipt;
+}
 
-  async publishLocalPack(input: PublishLocalPackInput) {
-    const details = await this.preflightPublishPack(input);
-    let createdStickerSetId: string | null = null;
-    this.emitPublishStarted(input.packId);
+async function saveReceipt(
+  file: string,
+  receipt: ReturnType<typeof telegramPublicationReceiptSchema.parse>,
+) {
+  const temp = `${file}.${randomUUID()}.tmp`;
+  await fs.writeFile(temp, JSON.stringify(receipt));
+  await fs.rename(temp, file);
+}
 
-    try {
-      createdStickerSetId = await this.createTelegramStickerSet(input, details);
-      await this.publishTelegramPackIcon(input.shortName, details);
-      this.emitPublishFinished(input.packId, input.packId, createdStickerSetId);
-    } catch (error) {
-      await this.handlePublishFailure({
-        error,
-        localPackId: input.packId,
-        stickerSetId: createdStickerSetId,
+export async function publishLocalPack(
+  options: TelegramPackMutationServiceOptions,
+  { packId, title, shortName }: PublishLocalPackInput,
+) {
+  const { auth, emit, libraryService, syncService } = options;
+  const { sessionUser } = await auth.requireConnectedState();
+  if (!sessionUser) throw Error("A Telegram user session is required.");
+  const details = await libraryService.getPack(packId);
+  if (details.pack.source !== "local")
+    throw Error("Only local packs can be uploaded to Telegram.");
+  const items = await validateTelegramPackStickers(details, title);
+  const cover = getIconSticker(details);
+  const signature = createHash("sha256")
+    .update(
+      JSON.stringify([
+        title,
+        items.map((s) => [s.sha256, s.emojiList]),
+        cover?.sha256,
+      ]),
+    )
+    .digest("hex");
+  const file = path.join(
+    details.pack.rootPath,
+    `.publish-${sessionUser.id}-${shortName.toLowerCase()}.json`,
+  );
+  const client = auth.tdlibService;
+  let receipt = await readReceipt(file, signature);
+  let creating = false;
+  emit({ type: "publish_started", localPackId: packId });
+  try {
+    if (!receipt) {
+      await client.checkStickerSetName(shortName);
+      creating = true;
+      const id = await client.createNewStickerSet({
+        title,
+        shortName,
+        stickers: items.map((item) => ({
+          stickerPath: item.absolutePath,
+          emojis: item.emojiList,
+          format: "video",
+        })),
       });
+      receipt = { id, signature, coverDone: !cover };
+      await saveReceipt(file, receipt);
     }
-  }
-
-  private emitPublishStarted(localPackId: string) {
-    this.options.emit({ type: "publish_started", localPackId });
-  }
-
-  private emitPublishFinished(
-    localPackId: string,
-    packId: string,
-    stickerSetId: string,
-  ) {
-    this.options.emit({
+    const remote = await syncService.getRemoteStickerSetOrThrow(receipt.id);
+    verifyRemoteContents(details, remote, title, shortName);
+    if (cover && !receipt.coverDone) {
+      await client.setStickerSetThumbnail({
+        shortName,
+        thumbnailPath: cover.absolutePath,
+        format: "video",
+      });
+      receipt.coverDone = true;
+      await saveReceipt(file, receipt);
+    }
+    emit({
       type: "publish_finished",
-      localPackId,
+      localPackId: packId,
       packId,
-      stickerSetId,
+      stickerSetId: receipt.id,
     });
-  }
-
-  private async createTelegramStickerSet(
-    input: PublishLocalPackInput,
-    details: StickerPackDetails,
-  ) {
-    await this.options.auth.tdlibService.checkStickerSetName(input.shortName);
-    return this.options.auth.tdlibService.createNewStickerSet({
-      title: input.title,
-      shortName: input.shortName,
-      stickers: this.buildTelegramUploadStickers(details),
-    });
-  }
-
-  private buildTelegramUploadStickers(details: StickerPackDetails) {
-    return getStickerStickers(details).map((sticker) => {
-      const output = findSticker(details.stickers, sticker.id);
-      if (!output) {
-        throw new Error(`Sticker file for ${sticker.relativePath} is missing.`);
-      }
-
-      return {
-        stickerPath: output.absolutePath,
-        emojis: sticker.emojiList,
-        format: "video" as const,
-      };
-    });
-  }
-
-  private async publishTelegramPackIcon(
-    shortName: string,
-    details: StickerPackDetails,
-  ) {
-    const iconSticker = getIconSticker(details);
-    if (!iconSticker) {
-      return;
-    }
-
-    await ensureStickerFileExists(
-      iconSticker.absolutePath,
-      `Icon file for ${details.pack.name}`,
-    );
-    await this.options.auth.tdlibService.setStickerSetThumbnail({
-      shortName,
-      thumbnailPath: iconSticker.absolutePath,
-      format: "video",
-    });
-  }
-
-  private async preflightPublishPack(input: PublishLocalPackInput) {
-    const details = await this.options.libraryService.getPack(input.packId);
-    const stickerStickers = getStickerStickers(details);
-
-    if (details.pack.source !== "local") {
-      throw new Error("Only local packs can be uploaded to Telegram.");
-    }
-    if (stickerStickers.length === 0) {
-      throw new Error("The pack needs at least one sticker before upload.");
-    }
-
-    await validateTelegramPackStickers(details, {
-      operation: "upload",
-      requireIconSticker: true,
-    });
-
-    for (const sticker of stickerStickers) {
-      const output = findSticker(details.stickers, sticker.id);
-      if (!output) {
-        throw new Error(
-          `Sticker file for ${sticker.relativePath} is missing. Add the sticker again before Telegram upload.`,
-        );
-      }
-      await ensureStickerFileExists(
-        output.absolutePath,
-        `Sticker file for ${sticker.relativePath}`,
-      );
-      assertStickerHasEmojis(sticker, "upload");
-    }
-
-    return details;
-  }
-
-  private async handlePublishFailure(input: {
-    error: unknown;
-    localPackId: string;
-    stickerSetId: string | null;
-  }) {
-    const errorMessage = describeTdlibError(input.error);
-    const recoveredPackId = input.stickerSetId
-      ? await this.recoverPublishedMirrorAfterFailure({
-          localPackId: input.localPackId,
-          stickerSetId: input.stickerSetId,
-          errorMessage,
-        })
-      : null;
-
-    if (recoveredPackId && input.stickerSetId) {
-      this.emitPublishFinished(
-        input.localPackId,
-        recoveredPackId,
-        input.stickerSetId,
-      );
-      return;
-    }
-
-    this.options.emit({
-      type: "publish_failed",
-      localPackId: input.localPackId,
-      error: errorMessage,
-    });
-    throw input.error;
-  }
-
-  private async recoverPublishedMirrorAfterFailure(input: {
-    localPackId: string;
-    stickerSetId: string;
-    errorMessage: string;
-  }) {
-    try {
-      await this.options.syncService.syncOwnedPacks();
-    } catch {}
-
-    const mirror = await this.options.libraryService.findPackByTelegramStickerSetId(
-      input.stickerSetId,
-    );
-    if (!mirror) {
-      return null;
-    }
-
-    await this.options.libraryService.updateTelegramMirrorMetadata({
-      packId: mirror.record.id,
-      publishedFromLocalPackId: input.localPackId,
-      syncState: "error",
-      lastSyncError: input.errorMessage,
-    });
-
-    return mirror.record.id;
+  } catch (error) {
+    const message = receipt
+      ? `Telegram created ${shortName} (${receipt.id}). Retry the same upload to finish. ${describeTdlibError(error)}`
+      : creating
+        ? `Creation was not confirmed. Sync your Telegram packs and check ${shortName} before retrying. ${describeTdlibError(error)}`
+        : describeTdlibError(error);
+    emit({ type: "publish_failed", localPackId: packId, error: message });
+    throw Error(message, { cause: error });
   }
 }

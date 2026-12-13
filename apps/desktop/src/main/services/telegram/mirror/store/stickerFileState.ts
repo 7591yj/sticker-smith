@@ -96,31 +96,6 @@ export async function writeTelegramStickerFile(
   });
 }
 
-export async function updateStickerTelegramBaseline(
-  repo: PackRepository,
-  input: {
-    packId: string;
-    stickerId: string;
-    baselineStickerHash?: string | null;
-    baselineEmojiHash?: string | null;
-  },
-) {
-  return repo.withPackMutationLock(input.packId, async () => {
-    const { record, rootPath } = await repo.readPackRecordById(input.packId);
-    const sticker = requireSticker(record, input.stickerId);
-    if (sticker.telegram) {
-      if (input.baselineStickerHash !== undefined) {
-        sticker.telegram.baselineStickerHash = input.baselineStickerHash;
-      }
-      if (input.baselineEmojiHash !== undefined) {
-        sticker.telegram.baselineEmojiHash = input.baselineEmojiHash;
-      }
-    }
-    await repo.writePackRecord(rootPath, record);
-    return hydratePackDetails(record, rootPath);
-  });
-}
-
 export async function setTelegramStickerDownloadState(
   repo: PackRepository,
   input: {

@@ -34,6 +34,12 @@ export const telegramShortNameSchema = z
   .max(64)
   .regex(/^[A-Za-z][A-Za-z0-9_]*$/);
 
+export const telegramPublicationReceiptSchema = z.object({
+  id: z.string().min(1),
+  signature: z.string().min(1),
+  coverDone: z.boolean(),
+});
+
 export const webmProbeSchema = z.object({
   streams: z
     .array(

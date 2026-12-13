@@ -12,7 +12,9 @@ import {
   describeTdlibError,
 } from "./auth/service";
 import { TelegramMirrorService } from "./mirror/service";
-import { TelegramPackMutationService } from "./pack/mutationService";
+import type { TelegramPackMutationServiceOptions } from "./pack/mutationTypes";
+import { publishLocalPack } from "./pack/publisher";
+import { updateTelegramPack } from "./pack/updater";
 import { TelegramSecretsService } from "./secrets/service";
 import { TelegramSyncService } from "./sync/service";
 import { TelegramTdlibService } from "./tdlib/service";
@@ -27,19 +29,18 @@ interface TelegramServiceOptions {
 export class TelegramService {
   private readonly listeners = new Set<(event: TelegramEvent) => void>();
   private readonly auth: TelegramAuthService;
-  private readonly mirrorService: TelegramMirrorService;
   private readonly syncService: TelegramSyncService;
-  private readonly packMutationService: TelegramPackMutationService;
+  private readonly mutations: TelegramPackMutationServiceOptions;
 
   constructor(
-    private readonly settingsService: SettingsService,
+    settingsService: SettingsService,
     private readonly libraryService: LibraryService,
     options: TelegramServiceOptions = {},
   ) {
     const secretsService =
       options.secretsService ?? new TelegramSecretsService(settingsService);
     const tdlibService = options.tdlibService ?? new TelegramTdlibService();
-    this.mirrorService =
+    const mirrorService =
       options.mirrorService ?? new TelegramMirrorService(libraryService);
 
     this.auth = new TelegramAuthService(settingsService, libraryService, {
@@ -48,19 +49,14 @@ export class TelegramService {
       emit: (event) => this.emit(event),
     });
 
-    this.syncService = new TelegramSyncService({
+    const services = {
       auth: this.auth,
       libraryService,
-      mirrorService: this.mirrorService,
-      emit: (event) => this.emit(event),
-    });
-    this.packMutationService = new TelegramPackMutationService({
-      auth: this.auth,
-      syncService: this.syncService,
-      libraryService,
-      mirrorService: this.mirrorService,
-      emit: (event) => this.emit(event),
-    });
+      mirrorService,
+      emit: (event: TelegramEvent) => this.emit(event),
+    };
+    this.syncService = new TelegramSyncService(services);
+    this.mutations = { ...services, syncService: this.syncService };
 
     tdlibService.subscribe({
       onAuthStateChanged: (payload) => {
@@ -151,13 +147,13 @@ export class TelegramService {
 
   async publishLocalPack(input: PublishLocalPackInput) {
     return this.serialize(() =>
-      this.packMutationService.publishLocalPack(input),
+      publishLocalPack(this.mutations, input),
     );
   }
 
   async updateTelegramPack(input: UpdateTelegramPackInput) {
     return this.serialize(() =>
-      this.packMutationService.updateTelegramPack(input),
+      updateTelegramPack(this.mutations, input),
     );
   }
 }

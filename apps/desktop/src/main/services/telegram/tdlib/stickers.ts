@@ -84,7 +84,8 @@ export class TelegramTdlibStickerService {
     const me = await this.getSessionUser();
     if (!me) throw new Error("Telegram user session is not ready.");
 
-    const [firstSticker, ...rest] = input.stickers;
+    if (!input.stickers.length || input.stickers.length > 120)
+      throw Error("Choose between 1 and 120 stickers.");
     const created = await client.invoke({
       _: "createNewStickerSet",
       user_id: me.id,
@@ -92,20 +93,15 @@ export class TelegramTdlibStickerService {
       name: input.shortName,
       sticker_type: { _: "stickerTypeRegular" },
       needs_repainting: false,
-      stickers: [this.toInputSticker(firstSticker)],
+      stickers: input.stickers.map((sticker) => this.toInputSticker(sticker)),
       source: "Sticker Smith",
     });
 
-    for (const sticker of rest) {
-      await client.invoke({
-        _: "addStickerToSet",
-        user_id: me.id,
-        name: input.shortName,
-        sticker: this.toInputSticker(sticker),
-      });
-    }
-
-    return String(created?.id ?? "");
+    if (!created?.id)
+      throw Error(
+        "Telegram did not confirm creation. Refresh your owned packs before retrying.",
+      );
+    return String(created.id);
   }
 
   async checkStickerSetName(shortName: string) {
@@ -119,7 +115,7 @@ export class TelegramTdlibStickerService {
       case "checkStickerSetNameResultNameOccupied":
         throw new Error("A Telegram sticker set with that short name already exists.");
       default:
-        return;
+        throw Error("Unable to verify the Telegram short name.");
     }
   }
 

@@ -1,173 +1,178 @@
-import type { UpdateTelegramPackInput, StickerPackDetails } from "@sticker-smith/shared";
-
-import { describeTdlibError, describeUnsupportedStickerSet } from "../auth/service";
-import type {
-  StickerPackSticker,
-  StickerSticker,
-  TelegramPackMutationServiceOptions,
-  UpdateTelegramPackContext,
-} from "./mutationTypes";
 import {
-  recoverMirrorAfterFailedUpdate,
-  resolveTelegramMirrorShortName,
-  syncTelegramMirrorTitle,
-} from "./updateMetadata";
-import { TelegramPackUpdateMutations } from "./updateMutations";
+  hashEmojiList,
+  type UpdateTelegramPackInput,
+  type StickerPackDetails,
+} from "@sticker-smith/shared";
+import { describeTdlibError } from "../auth/service";
+import type { TelegramPackMutationServiceOptions } from "./mutationTypes";
 import {
-  assertTelegramMirrorHasStickers,
-  getDuplicateLocalStickerStickerIds,
-  getStickerStickers,
+  getIconSticker,
+  getPackStickers,
+  assertRemoteBaseline,
   validateTelegramPackStickers,
+  verifyRemoteContents,
 } from "./updateStickers";
-import {
-  reorderAddedRemoteStickerStickers,
-  reorderExistingRemoteStickerStickers,
-} from "./updateRemoteOrder";
+import { reorderRemoteStickers } from "./updateRemoteOrder";
 import type { TelegramRemoteStickerSet } from "../tdlib/service";
-import { supportsTelegramMirrorEditing } from "../mirror/support";
 
-export class TelegramPackUpdater {
-  private readonly mutations: TelegramPackUpdateMutations;
-
-  constructor(private readonly options: TelegramPackMutationServiceOptions) {
-    this.mutations = new TelegramPackUpdateMutations(options);
-  }
-
-  async updateTelegramPack(input: UpdateTelegramPackInput) {
-    await this.options.auth.requireConnectedState();
-    const context = await this.prepareTelegramPackUpdate(input);
-
-    this.options.emit({
-      type: "update_started",
-      packId: input.packId,
-      stickerSetId: context.telegram.stickerSetId,
-    });
-    await this.options.mirrorService.markPackSyncState(input.packId, "syncing", null);
-
-    try {
-      await this.applyTelegramPackUpdate(input.packId, context);
-      await this.options.mirrorService.markPackSyncState(input.packId, "idle", null);
-      this.options.emit({
-        type: "update_finished",
-        packId: input.packId,
-        stickerSetId: context.telegram.stickerSetId,
-      });
-    } catch (error) {
-      await this.handleTelegramPackUpdateFailure(input.packId, context.telegram, error);
-    }
-  }
-
-  private async prepareTelegramPackUpdate(
-    input: UpdateTelegramPackInput,
-  ): Promise<UpdateTelegramPackContext> {
-    const details = await this.options.libraryService.getPack(input.packId);
-    const telegram = details.pack.telegram;
-    const stickerStickers = getStickerStickers(details);
-    if (details.pack.source !== "telegram" || !telegram) {
-      throw new Error(`Pack ${input.packId} is not a Telegram mirror.`);
-    }
-    if (!supportsTelegramMirrorEditing(telegram.format)) {
-      throw new Error(describeUnsupportedStickerSet(telegram));
-    }
-
-    return { details, telegram, stickerStickers };
-  }
-
-  private async applyTelegramPackUpdate(
-    packId: string,
-    context: UpdateTelegramPackContext,
-  ) {
-    assertTelegramMirrorHasStickers(context.stickerStickers);
-    await validateTelegramPackStickers(context.details, {
-      operation: "update",
-      requireIconSticker: false,
-    });
-
-    const remoteSet = await this.options.syncService.getRemoteStickerSetOrThrow(
-      context.telegram.stickerSetId,
-    );
-    await this.syncTelegramMirrorWithRemote({ packId, ...context, remoteSet });
-  }
-
-  private async syncTelegramMirrorWithRemote(input: UpdateTelegramPackContext & {
-    packId: string;
-    remoteSet: TelegramRemoteStickerSet;
-  }) {
-    const telegramShortName = await resolveTelegramMirrorShortName(this.options, input);
-    const remoteByStickerId = new Map(
-      input.remoteSet.stickers.map((sticker) => [sticker.stickerId, sticker]),
-    );
-    const localByStickerId = new Map(
-      input.details.stickers
-        .filter((sticker) => sticker.telegram)
-        .map((sticker) => [sticker.telegram!.stickerId, sticker]),
-    );
-
-    await syncTelegramMirrorTitle(this.options, { ...input, telegramShortName });
-    await reorderExistingRemoteStickerStickers(
-      this.options,
-      input.remoteSet,
-      input.stickerStickers,
-    );
-    const remotelyAddedStickerIds = await this.mutations.applyTelegramStickerStickerChanges({
-      details: input.details,
-      stickerStickers: input.stickerStickers,
-      telegramShortName,
-      remoteByStickerId,
-      duplicateLocalStickerStickerIds: getDuplicateLocalStickerStickerIds(input.details),
-    });
-    await this.mutations.removeDeletedRemoteStickers({
-      telegram: input.telegram,
-      remoteSet: input.remoteSet,
-      localByStickerId,
-    });
-    await this.mutations.syncTelegramMirrorThumbnail({
-      details: input.details,
-      telegramShortName,
-    });
-    await this.resyncUpdatedTelegramMirror({
-      stickerSetId: input.telegram.stickerSetId,
-      stickerStickers: input.stickerStickers,
-      remotelyAddedStickerIds,
-    });
-  }
-
-  private async handleTelegramPackUpdateFailure(
-    packId: string,
-    telegram: NonNullable<StickerPackDetails["pack"]["telegram"]>,
-    error: unknown,
-  ) {
-    const errorMessage = describeTdlibError(error);
-    await recoverMirrorAfterFailedUpdate(this.options, {
-      packId,
-      stickerSetId: telegram.stickerSetId,
-      errorMessage,
-    });
-    this.options.emit({
+export async function updateTelegramPack(
+  options: TelegramPackMutationServiceOptions,
+  { packId }: UpdateTelegramPackInput,
+) {
+  await options.auth.requireConnectedState();
+  const details = await options.libraryService.getPack(packId);
+  const { telegram } = details.pack;
+  if (details.pack.source !== "telegram" || telegram?.format !== "video")
+    throw Error("Only video sticker sets can be updated.");
+  const { stickerSetId } = telegram;
+  options.emit({ type: "update_started", packId, stickerSetId });
+  try {
+    await validateTelegramPackStickers(details, details.pack.name);
+    const remote =
+      await options.syncService.getRemoteStickerSetOrThrow(stickerSetId);
+    assertRemoteBaseline(details, remote);
+    await applyUpdate(options, details, remote);
+    options.emit({ type: "update_finished", packId, stickerSetId });
+  } catch (error) {
+    const message = describeTdlibError(error);
+    await options.mirrorService
+      .markPackSyncState(packId, "error", message)
+      .catch(console.error);
+    options.emit({
       type: "update_failed",
       packId,
-      stickerSetId: telegram.stickerSetId,
-      error: errorMessage,
+      stickerSetId,
+      error: message,
     });
     throw error;
   }
+}
 
-  private async resyncUpdatedTelegramMirror(input: {
-    stickerSetId: string;
-    stickerStickers: StickerSticker[];
-    remotelyAddedStickerIds: ReadonlySet<string>;
-  }) {
-    const refreshedRemoteSet =
-      await this.options.syncService.getRemoteStickerSetOrThrow(input.stickerSetId);
-    await reorderAddedRemoteStickerStickers(
-      this.options,
-      refreshedRemoteSet,
-      input.stickerStickers,
-      input.remotelyAddedStickerIds,
+async function applyUpdate(
+  options: TelegramPackMutationServiceOptions,
+  details: StickerPackDetails,
+  initial: TelegramRemoteStickerSet,
+) {
+  const { telegram, name } = details.pack;
+  if (!telegram) throw Error("Missing Telegram metadata");
+  const { shortName, stickerSetId } = initial;
+  const {
+    auth: { tdlibService: client },
+    syncService,
+    libraryService,
+  } = options;
+  const refresh = () => syncService.getRemoteStickerSetOrThrow(stickerSetId);
+  const items = getPackStickers(details);
+  let remote = initial;
+  const checkpoint = async () => {
+    const saved = await libraryService.checkpointTelegramUpdate(details);
+    details.pack.updatedAt = saved.pack.updatedAt;
+  };
+
+  // An acknowledged addition must have a unique identity before the next write.
+  for (const item of items) {
+    const old = item.telegram;
+    const current = remote.stickers.find((s) => s.stickerId === old?.stickerId);
+    const emojis = item.emojiList;
+    if (old && !current?.fileId)
+      throw Error("Telegram sticker identity changed.");
+    if (old && current?.fileId && old.baselineStickerHash === item.sha256) {
+      if (hashEmojiList(current.emojiList) !== hashEmojiList(emojis)) {
+        await client.setStickerEmojis({
+          stickerSetId,
+          fileId: current.fileId,
+          emojis,
+        });
+      }
+      continue;
+    }
+    if (current?.fileId) {
+      await client.replaceStickerInSet({
+        shortName,
+        oldFileId: current.fileId,
+        newStickerPath: item.absolutePath,
+        emojis,
+      });
+    } else {
+      await client.addStickerToSet({
+        shortName,
+        stickerPath: item.absolutePath,
+        emojis,
+      });
+    }
+    const next = await refresh();
+    const retained = new Set(
+      remote.stickers.filter((s) => s !== current).map((s) => s.stickerId),
     );
-
-    const reorderedRemoteSet =
-      await this.options.syncService.getRemoteStickerSetOrThrow(input.stickerSetId);
-    await this.options.syncService.syncRemoteStickerSet(reorderedRemoteSet);
+    const changed = next.stickers.filter((s) => !retained.has(s.stickerId));
+    const confirmed = changed[0];
+    if (
+      changed.length !== 1 ||
+      !confirmed?.fileId ||
+      next.stickers.length !== retained.size + 1 ||
+      hashEmojiList(confirmed.emojiList) !== hashEmojiList(emojis) ||
+      (current &&
+        current.fileUniqueId === confirmed.fileUniqueId &&
+        current.fileId === confirmed.fileId)
+    ) {
+      throw Error(
+        "Could not confirm the uploaded file on Telegram. Check the set before retrying.",
+      );
+    }
+    const { stickerId, fileId, fileUniqueId, position } = confirmed;
+    item.telegram = {
+      stickerId,
+      fileId,
+      fileUniqueId,
+      position,
+      baselineStickerHash: item.sha256,
+      baselineEmojiHash: hashEmojiList(emojis),
+    };
+    await checkpoint();
+    remote = next;
+    assertRemoteBaseline(details, remote);
   }
+
+  // Only explicit, verified removals are eligible. Missing remote items already succeeded.
+  if (telegram.pendingRemovals?.length) {
+    remote = await refresh();
+    assertRemoteBaseline(details, remote);
+    for (const deletion of telegram.pendingRemovals) {
+      const item = remote.stickers.find(
+        (s) => s.stickerId === deletion.stickerId,
+      );
+      if (item?.fileId)
+        await client.removeStickerFromSet({
+          stickerSetId,
+          fileId: item.fileId,
+        });
+    }
+    remote = await refresh();
+    assertRemoteBaseline(details, remote);
+    if (remote.stickers.length !== items.length)
+      throw Error("Telegram has not confirmed all removals.");
+  }
+
+  await reorderRemoteStickers(options, remote, items, checkpoint);
+  if (name !== remote.title) {
+    await client.setStickerSetTitle({ shortName, title: name });
+    telegram.baselineTitle = name;
+    await checkpoint();
+  }
+  if (telegram.coverChanged) {
+    const icon = getIconSticker(details);
+    await client.setStickerSetThumbnail({
+      shortName,
+      thumbnailPath: icon?.absolutePath ?? null,
+      format: icon ? "video" : null,
+    });
+    telegram.coverChanged = false;
+    await checkpoint();
+  }
+  const confirmed = await refresh();
+  assertRemoteBaseline(details, confirmed);
+  verifyRemoteContents(details, confirmed, name, shortName);
+  await syncService.syncRemoteStickerSet(confirmed, {
+    expectedRevision: details.pack.updatedAt,
+  });
 }
