@@ -62,6 +62,19 @@ Telegram secrets prefer the OS keychain. If the keychain and Electron
 storage in `telegram/secrets.json` under the library root. This is a common
 Linux/Nix development-shell case when no desktop secret service is available.
 
+## Library and recovery
+
+- Opening a beta v3 project reads the old metadata in memory. The first edit
+  keeps `pack.json.v3` alongside the upgraded manifest. To roll back, quit
+  the app, copy the entire pack folder, and restore that file as `pack.json`
+  in the copy. Later edits only exist in the newer manifest.
+- An unreadable pack stays on disk. The app lists the affected folders and
+  continues loading other packs. Check `pack.json.bak` in a copy before
+  attempting recovery. Future schemas need a compatible app.
+- Deleted projects move to `trash/` in the library root. With the app closed,
+  move a project folder back into `packs/` to restore it. Keep only one active
+  copy per pack ID. Trash and archived drafts use disk space until removed.
+
 Pack data layout:
 
 - Source assets live under `packs/<slug>-<uuid>/source`

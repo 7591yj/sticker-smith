@@ -49,23 +49,20 @@ export class LibraryService {
     });
   }
 
+  recoveryFolders() {
+    return this.repo.recoveryFolders();
+  }
   async listPacks(): Promise<StickerPack[]> { return this.repo.listPacks(); }
   async getPack(packId: string): Promise<StickerPackDetails> { return this.repo.getPack(packId); }
   async findPackByTelegramStickerSetId(stickerSetId: string) { return this.repo.findPackByTelegramStickerSetId(stickerSetId); }
 
-  async getTelegramPacksWithPendingEdits(): Promise<{ packId: string; name: string }[]> {
-    const packs = await this.repo.listPackRecords();
-    const result: { packId: string; name: string }[] = [];
-
-    for (const { record } of packs) {
-      if (!record.telegram) continue;
-
-      if (telegramPackHasPendingEdits(record)) {
-        result.push({ packId: record.id, name: record.name });
-      }
-    }
-
-    return result;
+  async getTelegramPacksWithPendingEdits() {
+    const mirrors = (await this.listPacks()).filter(pack => pack.telegram);
+    const edits = await Promise.all(mirrors.map(async pack => {
+      const { record } = await this.repo.readPackRecordById(pack.id);
+      return telegramPackHasPendingEdits(record) ? { packId: record.id, name: record.name } : null;
+    }));
+    return edits.filter(pack => pack !== null);
   }
 
   async createPack(input: { name: string }): Promise<StickerPack> {
@@ -101,8 +98,7 @@ export class LibraryService {
   }
 
   async deletePack(input: { packId: string }) {
-    const { rootPath } = await this.repo.readPackRecordById(input.packId);
-    await fs.rm(rootPath, { recursive: true, force: true });
+    await this.repo.archive(input.packId);
   }
 
   async setPackTelegramShortName(input: { packId: string; shortName: string | null }) {

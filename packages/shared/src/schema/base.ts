@@ -83,6 +83,10 @@ export const telegramPackSummarySchema = z
     lastSyncedAt: z.string().nullable(),
     lastSyncError: z.string().nullable(),
     publishedFromLocalPackId: z.string().nullable(),
+    dirty: z.boolean().optional(),
+    coverChanged: z.boolean().optional(),
+    baselineTitle: z.string().optional(),
+    pendingRemovals: z.array(telegramStickerMetadataSchema).optional(),
   })
   .strict();
 
@@ -95,6 +99,8 @@ export const stickerItemSchema = z
       .string()
       .min(1)
       .regex(/\.webm$/i),
+    sourceRelativePath: z.string().min(1).optional(),
+    pendingIcon: z.boolean().optional(),
     originalFileName: z.string().min(1).nullable(),
     emojiList: storedEmojiListSchema,
     sizeBytes: z.number().int().nonnegative(),
@@ -162,3 +168,83 @@ export const conversionJobEventSchema = z.discriminatedUnion("type", [
     failureCount: z.number().int().nonnegative(),
   }),
 ]);
+
+// The March beta stored sources and outputs independently. Decode in memory
+// until the first edit, so opening an old library never rewrites it.
+const betaPackSchema = stickerPackRecordSchema
+  .omit({ schemaVersion: true, stickers: true, iconStickerId: true })
+  .extend({
+    schemaVersion: z.literal(3),
+    iconAssetId: z.string().nullable(),
+    assets: z.array(
+      stickerItemSchema
+        .pick({
+          id: true,
+          packId: true,
+          order: true,
+          originalFileName: true,
+          emojiList: true,
+          importedAt: true,
+          downloadState: true,
+        })
+        .extend({
+          relativePath: z.string().min(1),
+          telegram: telegramStickerMetadataSchema
+            .omit({ baselineStickerHash: true })
+            .extend({ baselineOutputHash: z.string().nullable() })
+            .strip()
+            .optional(),
+        })
+        .strip(),
+    ),
+    outputs: z.array(
+      stickerItemSchema
+        .pick({
+          relativePath: true,
+          sizeBytes: true,
+          sha256: true,
+          updatedAt: true,
+        })
+        .extend({
+          sourceAssetId: z.string(),
+          mode: conversionModeSchema,
+        })
+        .strip(),
+    ),
+  });
+
+export function parseStoredPack(value: unknown) {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    !("schemaVersion" in value) ||
+    value.schemaVersion !== 3
+  )
+    return stickerPackRecordSchema.parse(value);
+  const { assets, outputs, iconAssetId, ...pack } = betaPackSchema.parse(value);
+  const stickers = assets.map(({ telegram, relativePath, ...asset }) => {
+    const mode = asset.id === iconAssetId ? "icon" : "sticker";
+    const output = outputs.find(
+      (o) => o.sourceAssetId === asset.id && o.mode === mode,
+    );
+    const { baselineOutputHash, ...remote } = telegram ?? {};
+    return {
+      ...asset,
+      sourceRelativePath: relativePath,
+      relativePath: output?.relativePath ?? `${asset.id}.webm`,
+      sizeBytes: output?.sizeBytes ?? 0,
+      sha256: output?.sha256 ?? null,
+      updatedAt: output?.updatedAt ?? asset.importedAt,
+      downloadState: output ? "ready" : "missing",
+      telegram: telegram
+        ? { ...remote, baselineStickerHash: baselineOutputHash }
+        : undefined,
+    };
+  });
+  return stickerPackRecordSchema.parse({
+    ...pack,
+    schemaVersion: 4,
+    iconStickerId: iconAssetId,
+    stickers,
+  });
+}
