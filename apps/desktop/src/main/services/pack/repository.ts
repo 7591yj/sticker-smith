@@ -32,27 +32,34 @@ function readJson(text: string) {
 
 function findIconSticker(record: StickerPackRecord) {
   return record.iconStickerId
-    ? record.stickers.find((sticker) => sticker.id === record.iconStickerId) ?? null
+    ? (record.stickers.find((sticker) => sticker.id === record.iconStickerId) ??
+        null)
     : null;
 }
 
-function resolveThumbnailPath(record: StickerPackRecord, outputRoot: string): string | null {
+function resolveThumbnailPath(
+  record: StickerPackRecord,
+  outputRoot: string,
+): string | null {
   const iconSticker = findIconSticker(record);
 
   if (iconSticker) {
     return path.join(outputRoot, iconSticker.relativePath);
   }
 
-  return record.source === "telegram" ? record.telegram?.thumbnailPath ?? null : null;
+  return record.telegram?.thumbnailPath ?? null;
 }
 
 function resolveTelegramShortName(record: StickerPackRecord): string | null {
   return record.source === "telegram"
-    ? record.telegram?.shortName ?? null
-    : record.telegramShortName ?? null;
+    ? (record.telegram?.shortName ?? null)
+    : (record.telegramShortName ?? null);
 }
 
-function buildStickerPack(record: StickerPackRecord, rootPath: string): StickerPack {
+function buildStickerPack(
+  record: StickerPackRecord,
+  rootPath: string,
+): StickerPack {
   const { outputRoot } = resolvePackPaths(rootPath);
 
   return {
@@ -63,7 +70,21 @@ function buildStickerPack(record: StickerPackRecord, rootPath: string): StickerP
     rootPath,
     iconStickerId: record.iconStickerId,
     thumbnailPath: resolveThumbnailPath(record, outputRoot),
+    stickerCount: record.stickers.filter(
+      (s) => s.telegram || s.id !== record.iconStickerId,
+    ).length,
+    previews: record.stickers
+      .filter(
+        (s) =>
+          (!s.downloadState || s.downloadState === "ready") &&
+          s.id !== record.iconStickerId,
+      )
+      .slice(0, 3)
+      .map((s) => path.join(outputRoot, s.relativePath)),
     telegramShortName: resolveTelegramShortName(record),
+    telegramTitle: record.telegramTitle,
+    publication: record.publication,
+    exportProfile: record.exportProfile,
     telegram: record.telegram,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -267,7 +288,8 @@ export class PackRepository {
           pack: cached.pack,
         };
       }
-      const { record, canBackUpPrimary } = await this.readPackRecordWithMeta(rootPath);
+      const { record, canBackUpPrimary } =
+        await this.readPackRecordWithMeta(rootPath);
       const pack = buildStickerPack(record, rootPath);
       this.setIndexEntry(rootPath, { pack, record, stamp, canBackUpPrimary });
       this.unreadable.delete(rootPath);
