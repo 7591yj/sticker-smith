@@ -350,6 +350,225 @@ input:focus-visible {
   font-size: 12px;
   border-bottom: 1px solid var(--edge);
 }
+/* Inspector */
+.inspector {
+  flex: 0 0 var(--inspector);
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  background: var(--panel);
+  border-left: 1px solid var(--edge);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.inspect-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  gap: 2px;
+  padding-right: 7px;
+}
+.inspect-head span {
+  flex-shrink: 0;
+  font-size: 11px;
+}
+.inspect-head strong {
+  font-size: 12.5px;
+  color: var(--ink);
+  margin-right: auto;
+}
+.inspect-head .icon-tool {
+  width: 22px;
+}
+.inspector-hint,
+.batch {
+  padding: 16px;
+}
+.batch,
+.adjust,
+.loop {
+  gap: 8px;
+}
+.samples {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.sample-count {
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.samples > * {
+  aspect-ratio: 1;
+  background: var(--well);
+  border-radius: 4px;
+  padding: 4px;
+  overflow: hidden;
+}
+.adjust,
+.loop {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--edge);
+}
+.adjust h2 {
+  font-size: 12.5px;
+}
+.adjust .heading-row span,
+.transport,
+.inspector .loop p {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.emoji-line {
+  border-radius: 5px;
+  background: var(--well);
+  border: 1px solid var(--line);
+}
+.emoji-line {
+  padding: 6px 8px;
+  font-size: 18px;
+  min-height: 38px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.emoji-line .review-value {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 0;
+}
+.emoji-line svg {
+  color: var(--blue);
+}
+.emoji-line small {
+  font-size: 12px;
+  color: var(--warning);
+}
+.adjust progress {
+  height: 4px;
+  width: 100%;
+  appearance: none;
+}
+.adjust progress::-webkit-progress-bar {
+  background: #46484d;
+  border-radius: 3px;
+}
+.adjust progress::-webkit-progress-value {
+  border-radius: 3px;
+  background: #75c89f;
+}
+.adjust progress[data-exceeded="true"]::-webkit-progress-value {
+  background: var(--warning);
+}
+.loop {
+  gap: 5px;
+  padding-bottom: 8px;
+}
+.viewer {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--edge);
+}
+.viewer video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+[data-background="checker"],
+.timeline {
+  background: repeating-conic-gradient(#37383b 0 25%, #303134 0 50%) 0 0 / 18px
+    18px;
+}
+[data-background="light"] {
+  background: #eee;
+}
+[data-background="dark"] {
+  background: #121212;
+}
+.swatches {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  gap: 5px;
+  background: #161719cc;
+  border-radius: 12px;
+  padding: 5px 7px;
+}
+.swatches button {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1px solid #ffffff4a;
+}
+.swatches button:first-child {
+  background: linear-gradient(135deg, #dedede 50%, #5b5b5b 50%);
+}
+.swatches button[aria-pressed="true"] {
+  outline: 1px solid var(--blue);
+  outline-offset: 1px;
+}
+.transport span:first-child {
+  margin-right: auto;
+}
+.transport span:last-child {
+  margin-left: auto;
+}
+.loop .actions {
+  justify-content: center;
+  gap: 5px;
+}
+.loop .actions button {
+  font-size: 12px;
+}
+.timeline {
+  position: relative;
+  margin: 5px 3px 10px;
+}
+.timeline canvas {
+  width: 100%;
+  display: block;
+}
+.timeline .MuiSlider-root {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  padding: 0;
+  color: #ffd078;
+}
+.timeline .MuiSlider-thumb {
+  height: 100%;
+  width: 9px;
+  border-radius: 2px;
+}
+.timeline .MuiSlider-rail {
+  background: #000;
+  opacity: 0.4;
+}
+.timeline .MuiSlider-track {
+  background: #ffd07829;
+  border: 2px solid currentColor;
+}
+.trim-fields .MuiTextField-root {
+  flex: 1;
+}
+.trim-fields input {
+  font-size: 12px;
+  padding: 7px 8px;
+}
+.inspector .loop p.attention {
+  color: var(--warning);
+}
 }
 @media (max-width: 1180px) {
   .workspace .add-stickers button:first-child {
@@ -377,6 +596,21 @@ input:focus-visible {
 @media (max-width: 940px) {
   :root {
     --inspector: 276px;
+  }
+}
+/* Keep the playback and order controls in view on short displays. */
+@media (max-height: 710px) {
+  .adjust,
+  .loop {
+    padding: 8px 12px;
+    gap: 5px;
+  }
+  .loop .viewer {
+    max-height: clamp(140px, calc(100vh - 404px), 245px);
+  }
+  .emoji-line {
+    min-height: 32px;
+    padding-block: 3px;
   }
 }
 @media (display-mode: window-controls-overlay) {
