@@ -58,9 +58,37 @@ export const webmProbeSchema = z.object({
   }),
 });
 
+export const trimSchema = z
+  .object({
+    start: z.number().finite().nonnegative(),
+    end: z.number().finite().positive(),
+  })
+  .refine(
+    ({ start, end }) => end - start >= 0.09999 && end - start <= 3.000001,
+    "Choose between 0.1 and 3 seconds.",
+  );
+
+export const exportProfileSchema = z.object({
+  folder: z
+    .string()
+    .trim()
+    .max(80)
+    .regex(/^[^\\/:*?"<>|]*$/)
+    .refine((value) => !/^\.+$/.test(value)),
+  numbered: z.boolean(),
+});
+
+export const publicationSchema = z.object({
+  accountId: z.number().int(),
+  title: z.string().min(1),
+  shortName: telegramShortNameSchema,
+  signature: z.string().min(1),
+});
+
 export const conversionTaskSchema = z.object({
   stickerId: stickerIdSchema,
   sourcePath: z.string().min(1),
+  trim: trimSchema.optional(),
   mode: conversionModeSchema,
   outputPath: z
     .string()
@@ -92,6 +120,7 @@ export const telegramStickerMetadataSchema = z
     fileUniqueId: z.string().nullable(),
     position: z.number().int().nonnegative(),
     baselineStickerHash: z.string().min(1).nullable(),
+    baselineEmojis: storedEmojiListSchema.optional(),
     baselineEmojiHash: z.string().min(1).nullable().optional(),
   })
   .strict();
@@ -109,6 +138,17 @@ export const telegramPackSummarySchema = z
     publishedFromLocalPackId: z.string().nullable(),
     dirty: z.boolean().optional(),
     coverChanged: z.boolean().optional(),
+    accountId: z.number().int().optional(),
+    remoteChanged: z.boolean().optional(),
+    inFlight: z
+      .object({
+        id: stickerIdSchema,
+        hash: z.string().min(1),
+        emojis: storedEmojiListSchema,
+      })
+      .optional(),
+    baselineCover: z.string().nullable().optional(),
+    lastPublishedAt: z.string().optional(),
     baselineTitle: z.string().optional(),
     pendingRemovals: z.array(telegramStickerMetadataSchema).optional(),
   })
@@ -123,6 +163,7 @@ export const stickerItemSchema = z
       .string()
       .min(1)
       .regex(/\.webm$/i),
+    trim: trimSchema.optional(),
     sourceRelativePath: z.string().min(1).optional(),
     pendingIcon: z.boolean().optional(),
     originalFileName: z.string().min(1).nullable(),
@@ -144,6 +185,9 @@ export const stickerPackRecordSchema = z
     name: z.string().min(1),
     slug: z.string().min(1),
     iconStickerId: stickerIdSchema.nullable(),
+    exportProfile: exportProfileSchema.optional(),
+    telegramTitle: z.string().trim().min(1).max(64).optional(),
+    publication: publicationSchema.optional(),
     telegramShortName: z.string().nullable().optional(),
     telegram: telegramPackSummarySchema.optional(),
     createdAt: z.string().min(1),

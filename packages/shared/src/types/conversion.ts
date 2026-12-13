@@ -1,7 +1,8 @@
-import type { ConversionMode, StickerId } from "./base";
+import type { ConversionMode, StickerId, Trim } from "./base";
 
 export interface ConversionTask {
   stickerId: StickerId;
+  trim?: Trim;
   sourcePath: string;
   mode: ConversionMode;
   outputPath: string;

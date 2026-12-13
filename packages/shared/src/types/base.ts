@@ -1,3 +1,18 @@
+import type { z } from "zod";
+import type {
+  exportProfileSchema,
+  publicationSchema,
+  trimSchema,
+} from "../schema/base";
+
+export type Trim = z.infer<typeof trimSchema>;
+export type ExportProfile = z.infer<typeof exportProfileSchema>;
+interface ProjectProfiles {
+  exportProfile?: ExportProfile;
+  telegramTitle?: string;
+  publication?: z.infer<typeof publicationSchema>;
+}
+
 export const supportedMediaKinds = [
   "jpg",
   "jpeg",
@@ -58,6 +73,11 @@ export interface TelegramPackSummary {
   lastSyncError: string | null;
   publishedFromLocalPackId: string | null;
   pendingRemovals?: TelegramStickerMetadata[];
+  accountId?: number;
+  remoteChanged?: boolean;
+  inFlight?: { id: string; hash: string; emojis: string[] };
+  baselineCover?: string | null;
+  lastPublishedAt?: string;
   baselineTitle?: string;
   dirty?: boolean;
   coverChanged?: boolean;
@@ -69,10 +89,13 @@ export interface TelegramStickerMetadata {
   fileUniqueId: string | null;
   position: number;
   baselineStickerHash: string | null;
+  baselineEmojis?: string[];
   baselineEmojiHash?: string | null;
 }
 
-export interface StickerPack {
+export interface StickerPack extends ProjectProfiles {
+  previews?: string[];
+  stickerCount?: number;
   id: PackId;
   source: PackSource;
   name: string;
@@ -92,6 +115,7 @@ export interface StickerItem {
   order: number;
   relativePath: string;
   absolutePath: string;
+  trim?: Trim;
   sourceRelativePath?: string;
   pendingIcon?: boolean;
   originalFileName: string | null;
@@ -104,7 +128,7 @@ export interface StickerItem {
   telegram?: TelegramStickerMetadata;
 }
 
-export interface StickerPackRecord {
+export interface StickerPackRecord extends ProjectProfiles {
   schemaVersion: 4;
   id: PackId;
   source: PackSource;
@@ -119,6 +143,10 @@ export interface StickerPackRecord {
 }
 
 export interface StickerPackDetails {
+  canUndo?: boolean;
+  canRedo?: boolean;
+  undoLabel?: string;
+  redoLabel?: string;
   pack: StickerPack;
   stickers: StickerItem[];
 }
@@ -152,4 +180,21 @@ export interface TelegramState {
   sessionUser: TelegramSessionUser | null;
   lastError: string | null;
   updatedAt: string;
+}
+
+export interface ReviewRow {
+  key: string;
+  label: string;
+  source: string;
+  verified: string;
+  live: string;
+  conflict: boolean;
+  changed: boolean;
+  preview?: string;
+}
+
+export interface TelegramReview {
+  revision: string;
+  fingerprint: string;
+  rows: ReviewRow[];
 }
