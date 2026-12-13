@@ -63,13 +63,10 @@ Linux/Nix development-shell case when no desktop secret service is available.
 
 ## Library and recovery
 
-- Opening a beta v3 project reads the old metadata in memory. The first edit
-  keeps `pack.json.v3` alongside the upgraded manifest. To roll back, quit
-  the app, copy the entire pack folder, and restore that file as `pack.json`
-  in the copy. Later edits only exist in the newer manifest.
-- An unreadable pack stays on disk. The app lists the affected folders and
-  continues loading other packs. Check `pack.json.bak` in a copy before
-  attempting recovery. Future schemas need a compatible app.
+- The app opens version 4 packs. It leaves unsupported and unreadable packs
+  on disk, lists the affected folders, and continues loading other packs.
+  Use a compatible app for other versions. For a damaged manifest, check
+  `pack.json.bak` in a copy of the folder before attempting recovery.
 - Deleted projects move to `trash/` in the library root. With the app closed,
   move a project folder back into `packs/` to restore it. Keep only one active
   copy per pack ID. Trash and archived drafts use disk space until removed.

@@ -7,7 +7,7 @@ import type {
   StickerPackDetails,
   StickerPackRecord,
 } from "@sticker-smith/shared";
-import { parseStoredPack } from "@sticker-smith/shared";
+import { stickerPackRecordSchema } from "@sticker-smith/shared";
 
 import type { SettingsService } from "../settingsService";
 import { hasWebmHeader } from "../converter/webmHeader";
@@ -169,10 +169,8 @@ export class PackRepository {
         ? JSON.parse(await fs.readFile(backupFilePath, "utf8"))
         : raw;
     // A cached recovery record describes the backup, never the malformed primary.
-    const canBackUpPrimary =
-      raw !== undefined && typeof raw === "object" && raw !== null &&
-      "schemaVersion" in raw && raw.schemaVersion === 4;
-    const record = parseStoredPack(source);
+    const canBackUpPrimary = raw !== undefined;
+    const record = stickerPackRecordSchema.parse(source);
     if (
       new Set(record.stickers.map((item) => item.id)).size !==
         record.stickers.length ||
@@ -215,27 +213,11 @@ export class PackRepository {
     const existingStamp = await fileStamp(packFilePath);
     if (existingStamp) {
       const cached = this.index.get(rootPath);
-      if (cached && cached.stamp === existingStamp && cached.canBackUpPrimary) {
-        await fs.copyFile(packFilePath, backupFilePath);
-      } else {
-        const old = await fs.readFile(packFilePath, "utf8");
-        const previous = readJson(old);
-        if (
-          previous &&
-          typeof previous === "object" &&
-          "schemaVersion" in previous &&
-          previous.schemaVersion === 3
-        ) {
-          // A failed migration can leave the original backup in place.
-          const backup = `${packFilePath}.v3`;
-          if (!(await pathExists(backup)))
-            await fs.copyFile(packFilePath, backup, fs.constants.COPYFILE_EXCL);
-          else if ((await fs.readFile(backup, "utf8")) !== old)
-            throw Error("A different beta backup already exists.");
-        }
-        if (previous !== undefined)
-          await fs.copyFile(packFilePath, backupFilePath);
-      }
+      const canBackUpPrimary =
+        cached?.stamp === existingStamp
+          ? cached.canBackUpPrimary
+          : readJson(await fs.readFile(packFilePath, "utf8")) !== undefined;
+      if (canBackUpPrimary) await fs.copyFile(packFilePath, backupFilePath);
     }
     let renamed = false;
     try {
