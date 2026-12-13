@@ -10,7 +10,8 @@ vi.stubGlobal("window", {
         authStep: "wait_tdlib_parameters",
         selectedMode: "user",
         recommendedMode: "user",
-        message: "Enter your Telegram api_id and api_hash to start a user session and sync owned sticker packs.",
+        message:
+          "Enter your Telegram api_id and api_hash to start a user session and sync owned sticker packs.",
         tdlib: {
           apiId: null,
           apiHashConfigured: false,
@@ -38,9 +39,9 @@ describe("desktop app", () => {
     const markup = renderToStaticMarkup(<App />);
 
     expect(markup).toContain("Sticker Smith");
-    expect(markup).toContain("Local");
+    expect(markup).toContain("Choose files");
     expect(markup).toContain("Telegram");
-    expect(markup).toContain("Connect Telegram to load Telegram sticker packs.");
-    expect(markup).toContain("Select a pack or create a new one.");
+    expect(markup.match(/Import from Telegram/g)).toHaveLength(1);
+    expect(markup).toContain("Make a sticker pack");
   });
 });

@@ -1,6 +1,9 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ConversionJobEvent, StickerPackDetails } from "@sticker-smith/shared";
+import type {
+  ConversionJobEvent,
+  StickerPackDetails,
+} from "@sticker-smith/shared";
 import { createDisconnectedTelegramState, renderApp } from "./helpers";
 
 describe("conversion failure dialog", () => {
@@ -46,7 +49,7 @@ describe("conversion failure dialog", () => {
           downloadState: "ready",
         },
       ],
-      };
+    };
     let listener: ((event: ConversionJobEvent) => void) | null = null;
 
     Object.assign(window, {
@@ -60,16 +63,21 @@ describe("conversion failure dialog", () => {
           get: vi.fn(async () => details),
         },
         conversion: {
-          subscribe: vi.fn((nextListener: (event: ConversionJobEvent) => void) => {
-            listener = nextListener;
-            return () => undefined;
-          }),
+          subscribe: vi.fn(
+            (nextListener: (event: ConversionJobEvent) => void) => {
+              listener = nextListener;
+              return () => undefined;
+            },
+          ),
         },
         settings: {},
       },
     });
 
     const { root } = await renderApp();
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>(".project-link")?.click(),
+    );
 
     await act(async () => {
       listener?.({ type: "job_started", jobId: "job-1", taskCount: 1 });
@@ -89,7 +97,9 @@ describe("conversion failure dialog", () => {
       await Promise.resolve();
     });
 
-    expect(document.body.textContent).toContain("Some files could not be added");
+    expect(document.body.textContent).toContain(
+      "Some files could not be added",
+    );
     expect(document.body.textContent).toContain(
       'Sticker Smith tried to add files to "Sample Pack", but 1 file failed.',
     );
