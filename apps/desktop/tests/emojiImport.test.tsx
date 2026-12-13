@@ -29,7 +29,7 @@ function sticker(id: string, emojiList: string[] = []): StickerItem {
     id,
     emojiList,
     packId: pack.id,
-    sha256: "abc",
+    sha256: "a".repeat(64),
     order: 1,
     relativePath: id + ".webm",
     originalFileName: id + ".mp4",
@@ -51,7 +51,7 @@ const results = [
   { stickerId: "happy", emojis: ["😆", "🙂"] },
 ];
 
-it("only opts in explicitly and scopes each review to successful new untagged conversions", () => {
+it("only opts in explicitly and scopes each fill to successful new untagged conversions", () => {
   expect(importBatch(details)).toBeUndefined();
   storeImportPreference({ source: "local" });
   expect(importBatch(details, ["happy", "tagged", "broken"])?.stickers).toEqual(
@@ -63,7 +63,7 @@ it("only opts in explicitly and scopes each review to successful new untagged co
 });
 
 it.each(directAgentSchema.options)(
-  "prepares %s picks without a clipboard prompt, grants or saved changes",
+  "requests only the top %s choice for each new sticker",
   async (source) => {
     const suggestEmoji = vi.fn().mockResolvedValue({ assignments: results });
     const save = vi.fn();
@@ -81,10 +81,10 @@ it.each(directAgentSchema.options)(
         sharePreviews: true,
         stickerIds: ["wave", "happy"],
         revision: pack.updatedAt,
-        limit: 3,
+        limit: 1,
       }),
     );
-    expect(result.suggestions.get("wave")?.[0].emoji).toBe("😅");
+    expect(result.assignments.map((a) => a.emojis)).toEqual([["😅"], ["😆"]]);
     expect(save).not.toHaveBeenCalled();
   },
 );
@@ -106,10 +106,10 @@ it("limits automatic preview requests to the approved MCP connection", async () 
   });
   const run = () =>
     suggestAfterImport(importBatch(details)!, new AbortController().signal);
-  expect((await run()).suggestions.get("happy")?.[0]).toEqual({
-    emoji: "😆",
-    reason: "MCP",
-  });
+  expect((await run()).assignments.map((a) => a.emojis)).toEqual([
+    ["😅"],
+    ["😆"],
+  ]);
   expect(sampleImport).toHaveBeenCalledExactlyOnceWith({
     packId: pack.id,
     connectionId: connection.connectionId,
@@ -117,7 +117,10 @@ it("limits automatic preview requests to the approved MCP connection", async () 
     stickerIds: ["wave", "happy"],
   });
   connection.connectionId = crypto.randomUUID();
-  expect((await run()).notice).toMatch(/connection ended/);
+  expect(await run()).toMatchObject({
+    assignments: [],
+    notice: expect.stringContaining("MCP disconnected"),
+  });
   expect(sampleImport).toHaveBeenCalledOnce();
 });
 
@@ -135,21 +138,45 @@ it("cancels the active request and drops late responses", async () => {
   );
 });
 
-it("opens settings before the first import, preselects model choices, and only writes reviewed picks", async () => {
+it("leaves unmatched stickers empty and never guesses after a remote failure", async () => {
+  const suggestEmoji = vi
+    .fn()
+    .mockResolvedValueOnce({ assignments: results.slice(0, 1) })
+    .mockRejectedValueOnce(Error("offline"));
+  vi.stubGlobal("stickerSmith", { stickers: { suggestEmoji } });
+  storeImportPreference({ source: "codex", sharePreviews: true });
+  const run = () =>
+    suggestAfterImport(importBatch(details)!, new AbortController().signal);
+  expect((await run()).assignments.map((a) => a.stickerId)).toEqual(["wave"]);
+  expect((await run()).assignments).toEqual([]);
+});
+
+it("keeps the gallery interactive and saves just the first prediction after import", async () => {
+  let current = details;
   let created = false;
   installStickerSmithMock({
     getState: async () => createDisconnectedTelegramState(),
     syncOwnedPacks: vi.fn(),
     list: async () => (created ? [pack] : []),
-    get: async () => details,
+    get: async () => current,
   });
   let menu = (command: string) => {
     throw Error(command);
   };
-  const personalize = vi
-    .fn()
-    .mockResolvedValue({ predictions: results, learned: 0 });
-  const fillEmptyEmojis = vi.fn().mockResolvedValue(details);
+  const pending = Promise.withResolvers<{
+    predictions: typeof results;
+    learned: number;
+  }>();
+  const personalize = vi.fn(() => pending.promise);
+  const fillEmptyEmojis = vi.fn(async () => {
+    current = {
+      pack,
+      stickers: stickers.map((s, i) =>
+        i < 2 ? { ...s, emojiList: [results[i].emojis[0]] } : s,
+      ),
+    };
+    return current;
+  });
   Object.assign(window.stickerSmith, {
     stickers: { personalize, fillEmptyEmojis },
     onMenuCommand: (fn: typeof menu) => {
@@ -181,23 +208,34 @@ it("opens settings before the first import, preselects model choices, and only w
     await click("Save settings");
     expect(readImportPreference()).toEqual({ source: "local" });
     await click("Choose files");
-    await act(async () => {
-      await import("../src/renderer/components/emojiReview/EmojiReviewDialog");
-    });
+    expect(document.querySelector(".contact-sheet")).toBeTruthy();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(
+      document.querySelector(".emoji-import-status")?.textContent,
+    ).toContain("Adding emoji");
+    expect(fillEmptyEmojis).not.toHaveBeenCalled();
+    await act(async () =>
+      pending.resolve({ predictions: results, learned: 0 }),
+    );
     expect(personalize).toHaveBeenCalledExactlyOnceWith({
       packId: pack.id,
       targetIds: ["wave", "happy"],
       examples: [],
     });
-    expect(document.querySelector(".review-list")?.textContent).toContain("😅");
-    expect(document.querySelector(".review-list")?.textContent).toContain("😆");
-    expect(fillEmptyEmojis).not.toHaveBeenCalled();
-    await click("👋");
-    await click("Skip");
-    await click("Save (1)");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector(".emoji-import-status")).toBeNull();
+    expect(
+      [...document.querySelectorAll(".caption .tags")]
+        .slice(0, 3)
+        .map((node) => node.textContent),
+    ).toEqual(["😅", "😆", "🤔"]);
     expect(fillEmptyEmojis).toHaveBeenCalledExactlyOnceWith({
       packId: pack.id,
-      assignments: [{ stickerId: "wave", emojis: ["👋"] }],
+      assignments: results.map((r) => ({
+        stickerId: r.stickerId,
+        emojis: [r.emojis[0]],
+        expectedSha256: "a".repeat(64),
+      })),
     });
   } finally {
     await act(async () => root.unmount());

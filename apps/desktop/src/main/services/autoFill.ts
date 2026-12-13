@@ -127,7 +127,8 @@ export async function suggestEmoji(
         result.assignments.push({ stickerId: item.id, emojis });
     }
   }
-  checkRevision(input, (await library.getPack(packId)).pack.updatedAt, signal);
+  // Read-only import predictions are matched to unchanged media at save time.
+  signal.throwIfAborted();
   return result;
 }
 
@@ -139,6 +140,7 @@ export async function autoFill(
 ) {
   const result = await suggestEmoji(library, input, signal, progress);
   const { packId } = input;
+  checkRevision(input, (await library.getPack(packId)).pack.updatedAt, signal);
   if (result.assignments.length) {
     await library.fillEmptyEmojis(
       { packId, assignments: result.assignments },

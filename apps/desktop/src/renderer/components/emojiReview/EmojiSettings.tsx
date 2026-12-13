@@ -58,8 +58,8 @@ export function EmojiSettings({ onClose }: { onClose: () => void }) {
       <DialogContent>
         <h2>Automatic emoji selection</h2>
         <p>
-          Choose emoji after each import, across all packs. You can change the
-          picks before saving.
+          Save the first match for each new sticker automatically in every pack.
+          Click any emoji in the gallery to change it.
         </p>
         <div role="radiogroup" aria-label="Automatic emoji selection">
           <label>
@@ -70,7 +70,7 @@ export function EmojiSettings({ onClose }: { onClose: () => void }) {
               onChange={() => setChoice({ source: "off" })}
             />
             <span>
-              Off<small>Go straight to the pack after import.</small>
+              Off<small>Leave new stickers untagged.</small>
             </span>
           </label>
           <label>

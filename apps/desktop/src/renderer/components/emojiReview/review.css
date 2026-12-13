@@ -232,3 +232,26 @@
 .emoji-review.complete .review-settings {
   margin-left: auto;
 }
+.emoji-import-status {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 16px;
+  border-top: 1px solid var(--line);
+  background: var(--chrome);
+  color: var(--muted);
+  font-size: 12px;
+}
+.emoji-import-status span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.emoji-import-status button {
+  padding: 4px;
+  color: var(--blue);
+}
+.emoji-import-status button:hover {
+  text-decoration: underline;
+}

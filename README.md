@@ -122,12 +122,12 @@ for all packs on this device.
   to its provider or charge for use. This setting grants no project access.
   After reconnecting, select the new connection in **Emoji settings**.
 
-Import files or a folder into a new or existing pack. Once conversion
-finishes, **Review emoji** opens with the top match selected for each new,
-untagged sticker. Missing matches fall back to local text suggestions.
-Stickers with no match stay blank for manual review. Use the thumbnail list
-to change or skip picks, then **Save** or **Discard** the batch. Cancelling
-stops remaining requests. Images already sent cannot be recalled.
+Import files or a folder into a new or existing pack. After conversion,
+the gallery stays open while Sticker Smith saves the first match for each
+new, untagged sticker. Stickers with no match stay blank. Click an emoji
+under a sticker to change it, or use **Undo** to reverse the automatic
+batch. Stickers you tag or replace while the model runs keep your changes.
+**Cancel** stops remaining requests. Images already sent cannot be recalled.
 
 Switch the setting to **Off** to stop automatic selection. You can still use
 **Review emoji** and **Auto-fill emoji** from the gallery.

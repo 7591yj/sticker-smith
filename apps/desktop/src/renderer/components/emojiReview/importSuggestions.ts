@@ -41,7 +41,7 @@ export async function suggestAfterImport(
   const api = window.stickerSmith;
   const examples = currentExamples(readLearning(packId), details.stickers);
   let predictions: EmojiPredictions["predictions"] = [];
-  let source = "";
+  let useText = false;
   let notice = "";
   if (preference.source === "codex" || preference.source === "claude") {
     const jobId = crypto.randomUUID();
@@ -61,16 +61,12 @@ export async function suggestAfterImport(
         revision,
         jobId,
         stickerIds: targetIds,
-        limit: 3,
+        limit: 1,
         model: provider.initialModel || undefined,
       });
       predictions = result?.assignments ?? [];
-      source = provider.label;
-      notice = "Suggestions by " + source;
     } catch {
-      notice =
-        provider.label +
-        " unavailable. Check CLI sign-in. Showing local text matches.";
+      notice = provider.label + " couldn’t add emoji. Check CLI sign-in.";
     } finally {
       unsubscribe?.();
       signal.removeEventListener("abort", cancel);
@@ -94,16 +90,13 @@ export async function suggestAfterImport(
           connectionId: connection.connectionId,
           stickerIds: targetIds,
         });
-        source = "MCP";
-        notice = "MCP · " + connection.client;
       } catch {
-        notice = "MCP couldn’t make picks. Showing local text matches.";
+        notice = "The MCP client couldn’t add emoji.";
       } finally {
         signal.removeEventListener("abort", cancel);
       }
     } else {
-      notice =
-        "MCP connection ended. Using local text. Choose a client in Emoji settings.";
+      notice = "MCP disconnected. Choose a client in Emoji settings.";
     }
   } else {
     const cancel = () =>
@@ -117,36 +110,36 @@ export async function suggestAfterImport(
       });
       if (result) {
         predictions = result.predictions;
-        source = result.learned ? "Pack vision" : "Local vision";
-        notice = "Suggestions by " + source;
-      } else notice = "No local model installed. Showing local text matches.";
+      } else {
+        useText = true;
+        notice = "No local model installed. Used local text matches.";
+      }
     } catch {
-      notice = "Local model unavailable. Showing local text matches.";
+      useText = true;
+      notice = "Local model unavailable. Used local text matches.";
     } finally {
       signal.removeEventListener("abort", cancel);
     }
   }
   signal.throwIfAborted();
-  const byId = new Map(predictions.map((p) => [p.stickerId, p.emojis]));
-  const rank = createRanker(readAliases(packId), readHistory());
+  const byId = new Map(predictions.map((p) => [p.stickerId, p.emojis[0]]));
+  const rank = useText
+    ? createRanker(readAliases(packId), readHistory())
+    : undefined;
   const frequent = packFavorites(examples);
-  const suggestions = new Map(
-    stickers.map((s) => {
-      const predicted = byId.get(s.id);
-      const picks = predicted?.length
-        ? predicted.slice(0, 3).map((emoji) => ({ emoji, reason: source }))
-        : mergeSuggestions(
-            rank(s.originalFileName),
-            undefined,
-            undefined,
-            false,
-            frequent,
-          );
-      return [s.id, picks] as const;
-    }),
-  );
-  if (source && stickers.some((item) => !byId.get(item.id)?.length))
-    notice += " · Local text used where the model had no match.";
-  return { suggestions, notice };
+  const assignments = stickers.flatMap((item) => {
+    const emoji = rank
+      ? mergeSuggestions(
+          rank(item.originalFileName),
+          undefined,
+          undefined,
+          false,
+          frequent,
+        )[0]?.emoji
+      : byId.get(item.id);
+    return emoji && item.sha256
+      ? [{ stickerId: item.id, emojis: [emoji], expectedSha256: item.sha256 }]
+      : [];
+  });
+  return { assignments, notice };
 }
-export type ImportSuggestions = Awaited<ReturnType<typeof suggestAfterImport>>;

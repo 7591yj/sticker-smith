@@ -68,6 +68,6 @@ export async function sampleImport(
       if (emojis.length) predictions.push({ stickerId: item.id, emojis });
     });
   }
-  await check();
+  signal.throwIfAborted();
   return predictions;
 }

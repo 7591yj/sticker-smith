@@ -7,7 +7,6 @@ import { ConversionStatus } from "./components/ConversionStatus";
 import { SidebarControls } from "./components/packPanel/PackPanelHeader";
 import { PackPanel } from "./components/PackPanel";
 import { useLibraryModel } from "./components/library/useLibraryModel";
-import { ImportedEmojiReview } from "./components/emojiReview/ImportedEmojiReview";
 import { EmojiSettingsCommand } from "./components/emojiReview/EmojiSettings";
 import { CommandCenter } from "./components/CommandCenter";
 import { LibraryView, NewPack } from "./components/ProjectLibrary";
@@ -70,7 +69,7 @@ function MainPanel({
     >
       <PackPanel
         key={details?.pack.id ?? "welcome"}
-        onImported={library.model.reviewAdded}
+        onImported={library.model.importEmoji.enqueue}
         compactInspector={library.model.compactInspector}
         packAlerts={appState.packs
           .filter(
@@ -219,6 +218,7 @@ export function App() {
   }, []);
 
   const library = useLibrary(appState, handleSyncTelegramPacks);
+  const { batch, notice, completed, cancel } = library.model.importEmoji;
   return (
     <ThemeProvider theme={appTheme}>
       <CssBaseline />
@@ -254,26 +254,27 @@ export function App() {
             </div>
           </div>
         </CommandCenter>
-        <ConversionStatus
-          events={appState.conversionEvents}
-          converting={appState.converting}
-        />
-      </Box>
-      {library.model.batch &&
-        !appState.failureDialog &&
-        appState.selectedPackId === library.model.batch.details.pack.id && (
-          <ImportedEmojiReview
-            key={library.model.batch.details.pack.updatedAt}
-            batch={library.model.batch}
-            onClose={library.model.closeBatch}
-            refreshDetails={async (id) => {
-              await Promise.all([
-                appState.refreshDetails(id),
-                appState.refreshPacks(),
-              ]);
-            }}
+        {!appState.converting && (batch || notice) ? (
+          <div className="emoji-import-status" role="status">
+            {batch ? (
+              <>
+                <span>
+                  Adding emoji to {batch.details.pack.name}…{" "}
+                  {completed > 0 && completed + " / " + batch.stickers.length}
+                </span>
+                {cancel && <button onClick={cancel}>Cancel</button>}
+              </>
+            ) : (
+              notice
+            )}
+          </div>
+        ) : (
+          <ConversionStatus
+            events={appState.conversionEvents}
+            converting={appState.converting}
           />
         )}
+      </Box>
       <LibraryMenus {...library} />
       <LibraryDialogs {...library} />
       <AppDialogs

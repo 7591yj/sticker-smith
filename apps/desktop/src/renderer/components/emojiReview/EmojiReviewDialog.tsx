@@ -6,7 +6,6 @@ import TagFaces from "@mui/icons-material/TagFaces";
 import Tune from "@mui/icons-material/Tune";
 import Tooltip from "@mui/material/Tooltip";
 import { EmojiSettings } from "./EmojiSettings";
-import type { ImportSuggestions } from "./importSuggestions";
 import Undo from "@mui/icons-material/Undo";
 import "./review.css";
 import Button from "@mui/material/Button";
@@ -51,7 +50,6 @@ export default function EmojiReviewDialog({
   revision,
   allStickers = stickers,
   selectedIds = empty,
-  imported,
   onEditSelected,
   onClose,
   refreshDetails,
@@ -61,13 +59,12 @@ export default function EmojiReviewDialog({
   revision?: string;
   allStickers?: StickerItem[];
   selectedIds?: string[];
-  imported?: ImportSuggestions;
   onEditSelected?: () => void;
   onClose: () => void;
   refreshDetails: () => Promise<unknown>;
 }) {
   const [mode, setMode] = useState<(typeof modes)[number]>(() =>
-    !imported && prefersManualReview() ? "Manual" : "Local",
+    prefersManualReview() ? "Manual" : "Local",
   );
   const manual = mode === "Manual";
   const assisted = mode === "Agent-assisted";
@@ -77,24 +74,14 @@ export default function EmojiReviewDialog({
     learning,
     allStickers,
     stickers,
-    manual || !!imported,
+    manual,
   );
-  const { connection, agent } = useAgentSuggestions(
-    packId,
-    imported ? undefined : revision,
-  );
+  const { connection, agent } = useAgentSuggestions(packId, revision);
   const existingGrant = connection?.grants.find((g) => g.packId === packId);
   const [history, setHistory] = useState(readHistory);
   const [aliases, setAliases] = useState(() => readAliases(packId));
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [steps, setSteps] = useState<Step[]>(() => {
-    if (!imported) return [];
-    const decisions = stickers.flatMap(({ id }) => {
-      const pick = imported.suggestions.get(id)?.[0];
-      return pick ? [{ stickerId: id, emojis: [pick.emoji], bulk: true }] : [];
-    });
-    return decisions.length ? [{ focus: stickers[0]?.id, decisions }] : [];
-  });
+  const [steps, setSteps] = useState<Step[]>([]);
   const [focus, setFocus] = useState<string>();
   const [picking, setPicking] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -103,11 +90,6 @@ export default function EmojiReviewDialog({
 
   const items = useMemo(() => {
     const untagged = stickers.filter((item) => !item.emojiList.length);
-    if (imported)
-      return untagged.map((sticker) => ({
-        sticker,
-        suggestions: imported.suggestions.get(sticker.id) ?? [],
-      }));
     if (manual)
       return untagged.map((sticker) => ({ sticker, suggestions: [] }));
     const baseline = createRanker(aliases, history);
@@ -129,7 +111,6 @@ export default function EmojiReviewDialog({
             ),
     }));
   }, [
-    imported,
     stickers,
     aliases,
     history,
@@ -292,43 +273,37 @@ export default function EmojiReviewDialog({
           </div>
         ) : (
           <>
-            {(!imported || fill.length > 0) && (
-              <div className="review-bar">
-                {imported ? (
-                  <p role="note">Restore automatic picks</p>
-                ) : (
-                  <div
-                    className="review-modes"
-                    role="group"
-                    aria-label="Suggestion mode"
-                  >
-                    {modes.map((option) => (
-                      <button
-                        key={option}
-                        disabled={saving}
-                        aria-pressed={option === mode}
-                        onClick={() => {
-                          if (option !== "Agent-assisted")
-                            preferManualReview(option === "Manual");
-                          setMode(option);
-                        }}
-                      >
-                        {option}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {!manual && fill.length > 0 && (
-                  <Button
-                    size="small"
+            <div className="review-bar">
+              <div
+                className="review-modes"
+                role="group"
+                aria-label="Suggestion mode"
+              >
+                {modes.map((option) => (
+                  <button
+                    key={option}
                     disabled={saving}
-                    onClick={() => stage(fill)}
+                    aria-pressed={option === mode}
+                    onClick={() => {
+                      if (option !== "Agent-assisted")
+                        preferManualReview(option === "Manual");
+                      setMode(option);
+                    }}
                   >
-                    Fill empty only ({fill.length})
-                  </Button>
-                )}
+                    {option}
+                  </button>
+                ))}
               </div>
-            )}
+              {!manual && fill.length > 0 && (
+                <Button
+                  size="small"
+                  disabled={saving}
+                  onClick={() => stage(fill)}
+                >
+                  Fill empty only ({fill.length})
+                </Button>
+              )}
+            </div>
             {assisted && (
               <div className="review-sharing">
                 {connection && revision ? (
@@ -417,12 +392,11 @@ export default function EmojiReviewDialog({
                       <button
                         key={emoji}
                         disabled={saving}
-                        title={imported ? reason : undefined}
                         aria-pressed={selected?.emojis.includes(emoji) ?? false}
                         onClick={() => choose([emoji])}
                       >
                         <span>{emoji}</span>
-                        {!imported && reason}
+                        {reason}
                       </button>
                     ))
                   ) : (
@@ -456,7 +430,6 @@ export default function EmojiReviewDialog({
                 )}
               </div>
             </div>
-            {imported && <p className="review-note">{imported.notice}</p>}
             {!assisted && !manual && status && (
               <p className="review-note">{status}</p>
             )}
@@ -469,7 +442,7 @@ export default function EmojiReviewDialog({
               )}
           </>
         )}
-        {!saving && !manual && !imported && (
+        {!saving && !manual && (
           <ReviewPreferences
             {...{
               packId,
