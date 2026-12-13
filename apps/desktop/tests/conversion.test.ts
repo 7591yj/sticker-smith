@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { createTestLibrary, tags, mediaTest } from "./testLibrary";
@@ -399,3 +400,87 @@ it("reads the final converter message without a newline and rejects mismatched o
   await expect(run([], path.join(root, "missing"))).rejects.toThrow();
   expect(onEvent).not.toHaveBeenCalled();
 });
+
+mediaTest(
+  "shows completed stickers and errors while the rest of a small job is still running",
+  async () => {
+    const { library, generate } = await createTestLibrary();
+    const { id: packId } = await library.createPack({ name: "Progress" });
+    const png = generate("still.png", "-frames:v", "1");
+    const webm = generate("ready.webm", "-frames:v", "1", "-c:v", "libvpx-vp9");
+    const { imported } = await library.importFiles(packId, [webm, png, png]);
+    const events: ConversionJobEvent[] = [];
+    const converter = new ConverterService(library);
+    converter.setEventSink((event) => events.push(event));
+    let intermediate: string[] = [];
+    vi.spyOn(backend, "runConversionBackendProcess").mockImplementation(
+      async ({ request, onEvent }) => {
+        const [bad, good] = request.tasks;
+        await onEvent(bad!, {
+          type: "sticker_failed",
+          jobId: request.jobId,
+          stickerId: bad!.stickerId,
+          mode: bad!.mode,
+          error: "bad input",
+        });
+        await vi.waitFor(
+          () =>
+            expect(
+              events.some((event) => event.type === "sticker_failed"),
+            ).toBe(true),
+          { timeout: 3000 },
+        );
+        intermediate = events.map((event) => event.type);
+        await fs.copyFile(webm, good!.outputPath);
+        await onEvent(good!, {
+          type: "sticker_completed",
+          jobId: request.jobId,
+          stickerId: good!.stickerId,
+          mode: good!.mode,
+          outputPath: good!.outputPath,
+          sizeBytes: (await fs.stat(webm)).size,
+        });
+        throw Error("Worker exited with code 1");
+      },
+    );
+    await converter.convert({
+      packId,
+      stickerIds: imported.map((item) => item.id),
+    });
+    expect(intermediate).toContain("sticker_completed");
+    expect(intermediate).toContain("sticker_failed");
+    expect(events.at(-1)).toMatchObject({
+      type: "job_finished",
+      successCount: 2,
+      failureCount: 1,
+    });
+  },
+);
+
+mediaTest(
+  "reuses only the bytes that passed decoding when a source changes",
+  async () => {
+    const { library, generate } = await createTestLibrary();
+    const original = generate(
+      "original.webm",
+      "-frames:v",
+      "1",
+      "-c:v",
+      "libvpx-vp9",
+    );
+    const { id: packId } = await library.createPack({ name: "Reuse" });
+    const {
+      imported: [item],
+    } = await library.importFiles(packId, [original]);
+    const converter = new ConverterService(library);
+    converter.setEventSink((event) => {
+      if (event.type === "sticker_started")
+        writeFileSync(item!.absolutePath, "changed");
+    });
+    const details = await converter.convert({ packId, stickerIds: [item!.id] });
+    await validatePackFiles(details);
+    expect(await fs.readFile(details.stickers[0]!.absolutePath)).toEqual(
+      await fs.readFile(original),
+    );
+  },
+);
