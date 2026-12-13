@@ -689,6 +689,10 @@ export function StickerList({
               allStickers={stickers}
               stickers={reviewStickers}
               selectedIds={review.selectedIds}
+              onEditSelected={() => {
+                setReview(undefined);
+                setEmojiEditStickerIds(review.selectedIds);
+              }}
               refreshDetails={refreshDetails}
               onClose={() => setReview(undefined)}
             />

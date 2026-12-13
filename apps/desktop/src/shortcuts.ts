@@ -14,4 +14,8 @@ export const workspaceShortcuts = {
   i: "Toggle inspector",
   "/": "Keyboard shortcuts",
 } as const;
+export const agentCommand = "agent";
+export const agentLabel = (connected: boolean) =>
+  connected ? "Agent access" : "Connect agent";
+
 export type WorkspaceShortcut = keyof typeof workspaceShortcuts;

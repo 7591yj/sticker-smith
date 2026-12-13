@@ -4,7 +4,12 @@ import {
   ipcMain,
   type MenuItemConstructorOptions,
 } from "electron";
-import { workspaceShortcuts, type WorkspaceShortcut } from "../shortcuts";
+import {
+  agentCommand,
+  agentLabel,
+  workspaceShortcuts,
+  type WorkspaceShortcut,
+} from "../shortcuts";
 
 function item(shortcut: WorkspaceShortcut) {
   const entry: MenuItemConstructorOptions = {
@@ -25,7 +30,24 @@ export function installApplicationMenu() {
     if (shortcut === "shift+z") sender.redo();
     if (shortcut === "a") sender.selectAll();
   });
+  let connected = false;
+  buildMenu(connected);
+  return (next: boolean) => {
+    if (next === connected) return;
+    connected = next;
+    buildMenu(connected);
+  };
+}
+
+function buildMenu(connected: boolean) {
   const mac = process.platform === "darwin";
+  const agent: MenuItemConstructorOptions = {
+    label: agentLabel(connected) + "…",
+    click: (_, window) => {
+      if (window instanceof BrowserWindow)
+        window.webContents.send("workspace.command", agentCommand);
+    },
+  };
   const separator = { type: "separator" } as const;
   const template: MenuItemConstructorOptions[] = [
     {
@@ -34,6 +56,7 @@ export function installApplicationMenu() {
         item("n"),
         item("o"),
         item("shift+e"),
+        ...(!mac ? [separator, agent] : []),
         separator,
         { role: mac ? "close" : "quit" },
       ],
@@ -71,6 +94,22 @@ export function installApplicationMenu() {
     { role: "windowMenu" },
     { role: "help", submenu: [item("/")] },
   ];
-  if (mac) template.unshift({ role: "appMenu" });
+  if (mac)
+    template.unshift({
+      role: "appMenu",
+      submenu: [
+        { role: "about" },
+        separator,
+        agent,
+        separator,
+        { role: "services" },
+        separator,
+        { role: "hide" },
+        { role: "hideOthers" },
+        { role: "unhide" },
+        separator,
+        { role: "quit" },
+      ],
+    });
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }

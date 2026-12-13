@@ -11,12 +11,14 @@ import { TelegramService } from "../src/main/services/telegram/service";
 async function desktop() {
   const { library, settings } = await createTestLibrary();
   const pack = await library.createPack({ name: "Shared project" });
+  const connectionChanged = vi.fn();
   const host = createReviewHost(
     library,
     new TelegramService(settings, library),
     new ConverterService(library),
     vi.fn(async () => []),
     vi.fn(),
+    connectionChanged,
   );
   onTestFinished(host.close);
   const launch = () => {
@@ -58,13 +60,14 @@ async function desktop() {
     }
     return { input, done, init, request };
   };
-  return { library, pack, host, launch };
+  return { library, pack, host, launch, connectionChanged };
 }
 
 it("attaches to the desktop writer, rejects a second client and starts fresh on reconnect", async () => {
-  const { library, pack, host, launch } = await desktop();
+  const { library, pack, host, launch, connectionChanged } = await desktop();
   const first = launch();
   await first.init("first");
+  expect(connectionChanged).toHaveBeenLastCalledWith(true);
   const previous = host.active();
   const packId = pack.id;
   previous.session.setAccess({ packId, access: "media" });
@@ -95,6 +98,7 @@ it("attaches to the desktop writer, rejects a second client and starts fresh on 
   );
   first.input.end();
   await vi.waitFor(() => expect(host.state()).toBeNull());
+  expect(connectionChanged).toHaveBeenLastCalledWith(false);
   expect(previous.session.shared(packId)).toBe(false);
   expect(plan.status).toBe("expired");
 

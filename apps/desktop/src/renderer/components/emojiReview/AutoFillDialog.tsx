@@ -178,7 +178,7 @@ export default function AutoFillDialog({
                 disabled={running || (option === "mcp" && !connection)}
                 title={
                   option === "mcp" && !connection
-                    ? "Connect an agent in the sidebar to use MCP"
+                    ? "Choose Connect agent in the app menu to use MCP"
                     : undefined
                 }
                 onClick={() => {

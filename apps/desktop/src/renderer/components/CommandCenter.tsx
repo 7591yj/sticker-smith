@@ -10,7 +10,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { workspaceShortcuts } from "../../shortcuts";
+import { agentCommand, workspaceShortcuts } from "../../shortcuts";
 import Dialog from "@mui/material/Dialog";
 import Search from "@mui/icons-material/Search";
 import FolderOutlined from "@mui/icons-material/FolderOutlined";
@@ -24,6 +24,7 @@ type Section = (typeof sections)[number];
 type Command = {
   label: string;
   shortcut?: string;
+  menuId?: typeof agentCommand;
   run?: () => void;
   pack?: StickerPack;
 };
@@ -280,7 +281,7 @@ function KeyboardGuide({ close }: { close: () => void }) {
 }
 
 function allowedAtTarget(shortcut: string, target: HTMLElement | null) {
-  if (["k", "b", "i", "/"].includes(shortcut)) return true;
+  if (["k", "b", "i", "/", agentCommand].includes(shortcut)) return true;
   return (
     !target?.isContentEditable &&
     !target?.closest('textarea,select,input:not([type=range]),[role="textbox"]')
@@ -316,7 +317,9 @@ export function CommandCenter({ children }: { children: ReactNode }) {
         if (!repeat) setPanel("palette");
         return true;
       }
-      const command = store.read().find((item) => item.shortcut === shortcut);
+      const command = store
+        .read()
+        .find((item) => item.shortcut === shortcut || item.menuId === shortcut);
       if (!command) return false;
       if (!repeat) command.run?.();
       return true;

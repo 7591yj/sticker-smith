@@ -13,6 +13,7 @@ export function createReviewHost(
   converter: ConverterService,
   chooseFiles: (name: string) => Promise<string[]>,
   notify: (packId?: string) => void,
+  onConnectionChange?: (connected: boolean) => void,
 ) {
   let current:
     | {
@@ -40,6 +41,7 @@ export function createReviewHost(
       if (current?.id !== id) return;
       clearTimeout(deadline);
       current = undefined;
+      onConnectionChange?.(false);
       session.close();
       input.off("end", close);
       input.off("close", close);
@@ -68,6 +70,7 @@ export function createReviewHost(
         clearTimeout(deadline);
         current.client =
           server.server.getClientVersion()?.name.slice(0, 80) || "MCP client";
+        onConnectionChange?.(true);
         notify();
       };
       await server.connect(new StdioServerTransport(input, output));

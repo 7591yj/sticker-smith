@@ -310,8 +310,8 @@ if (app.requestSingleInstanceLock(relay?.data)) {
   const desktop = app.whenReady().then(async () => {
     const { registerIpc } = await import("./ipc");
     registerPreviewProtocol();
-    const host = registerIpc();
-    installApplicationMenu();
+    const updateAgentMenu = installApplicationMenu();
+    const host = registerIpc(updateAgentMenu);
     if (useMcp) host.stdio(() => app.quit());
     app.once("before-quit", host.close);
     createWindow();

@@ -115,7 +115,7 @@ pauses learning in review. The app remembers your choice of Local or Manual.
 
 Select a suggestion to accept it and advance, choose emoji manually, or skip.
 **Fill empty only** stages local matches and skips stickers with agent
-proposals in Agent-assisted mode. Use the dropdown to revisit a choice. **Undo** reverses one step,
+proposals in Agent-assisted mode. Select a thumbnail in the list to revisit a choice. **Undo** reverses one step,
 including a whole fill. **Save** writes all choices together and checks again
 that the stickers are empty. Discarding a review leaves tags untouched.
 
@@ -193,8 +193,11 @@ entire fill from being saved.
 
 ## Ask a connected agent to suggest emoji
 
-Choose **Connect agent** in the sidebar and copy the MCP settings into a
-client that supports image results. Start the server in your client.
+Choose **Connect agent** from the application menu on macOS or the File
+menu on Windows and Linux. You can also press **⌘K** or **Ctrl+K** and search
+for **Connect agent**. Copy the MCP settings into a client that supports image
+results. Start the server in your client. While connected, **Agent access**
+appears in the sidebar and replaces **Connect agent** in the menu and palette.
 Connecting alone shares no stickers. Your agent may send images to its provider.
 
 Select stickers and choose **Auto-fill emoji → MCP**. Check the connected
