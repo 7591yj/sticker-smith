@@ -5,14 +5,24 @@ import {
   emojiSchema,
   fillEmptyEmojisSchema,
   type StickerItem,
+  type StickerSmithApi,
+  type ReviewConnection,
+  type ReviewApi,
   type FillEmptyEmojisInput,
 } from "@sticker-smith/shared";
 import prompts from "../../../scripts/tinyclip/prompts.json";
 import EmojiReviewDialog from "../src/renderer/components/emojiReview/EmojiReviewDialog";
 import { studyRanker } from "../src/renderer/components/emojiReview/study";
-import { createRanker } from "../src/renderer/components/emojiReview/suggestions";
+import {
+  createRanker,
+  packFavorites,
+  mergeSuggestions,
+} from "../src/renderer/components/emojiReview/suggestions";
 import {
   readHistory,
+  readLearning,
+  storeLearning,
+  currentExamples,
   storeHistory,
   readAliases,
   storeAliases,
@@ -88,7 +98,15 @@ it("rejects invalid or empty assignments at the bridge", () => {
   }
 });
 
-function review() {
+function review({
+  personalize = vi
+    .fn<StickerSmithApi["stickers"]["personalize"]>()
+    .mockResolvedValue(null),
+  agent,
+}: {
+  personalize?: StickerSmithApi["stickers"]["personalize"];
+  agent?: Pick<ReviewApi, "state" | "subscribe">;
+} = {}) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const stickers = [
     sticker("happy"),
@@ -107,7 +125,10 @@ function review() {
       })),
     }),
   );
-  vi.stubGlobal("stickerSmith", { stickers: { fillEmptyEmojis } });
+  vi.stubGlobal("stickerSmith", {
+    stickers: { fillEmptyEmojis, personalize },
+    review: agent,
+  });
   const root = createRoot(document.createElement("div"));
   const onClose = vi.fn();
   const refreshDetails = vi.fn(async () => undefined);
@@ -115,6 +136,7 @@ function review() {
     root.render(
       <EmojiReviewDialog
         packId="pack"
+        revision="current"
         stickers={stickers}
         onClose={onClose}
         refreshDetails={refreshDetails}
@@ -283,5 +305,175 @@ it("keeps the baseline for missing or invalid TinyCLIP results", () => {
 it("uses Telegram-compatible emoji for every TinyCLIP description", () => {
   for (const emoji of Object.keys(prompts)) {
     expect(emojiSchema.safeParse(emoji).success, emoji).toBe(true);
+  }
+});
+
+it("keeps numeric names and multi-emoji votes pack-local, replacing corrections and excluding stale tags", () => {
+  const save = (emojis: string[]) => {
+    const stickers = [sticker("001", emojis), sticker("002", ["🥰"])];
+    rememberChoices(stickers, ["001", "002"]);
+    return currentExamples(readLearning("pack"), stickers);
+  };
+  expect(save(["🥰"])).toEqual([]);
+  storeLearning("pack", { enabled: true, examples: [] });
+  expect(packFavorites(save(["🥰", "😍"]))).toEqual(["🥰"]);
+  expect(packFavorites(save(["👀"]))).toEqual([]);
+  expect(readLearning("pack").examples).toHaveLength(2);
+  expect(readLearning("other").examples).toEqual([]);
+  expect(readHistory().examples).toEqual([]);
+  storeLearning("pack", { ...readLearning("pack"), enabled: false });
+  expect(save(["👋"])).toEqual([]);
+  storeLearning("pack", { ...readLearning("pack"), enabled: true });
+  expect(
+    currentExamples(readLearning("pack"), [sticker("001", ["👋"])]),
+  ).toEqual([]);
+  expect(save([])).toEqual([{ stickerId: "002", emojis: ["🥰"] }]);
+});
+
+it("preserves explicit names and pack aliases and deduplicates presentation variants", () => {
+  const rank = createRanker([{ word: "party", emoji: "🎉" }], readHistory());
+  const suggestions = mergeSuggestions(
+    rank("❤️_party.png"),
+    ["❤", "👀"],
+    ["👀", "😂"],
+    true,
+    [],
+  );
+  expect(suggestions.map((s) => s.emoji)).toEqual(["❤️", "🎉", "👀"]);
+  expect(
+    mergeSuggestions([], undefined, undefined, false, ["👋"])[0].reason,
+  ).toBe("Often used");
+});
+
+it("trains only after successful individual saves and leaves skipped, bulk and undone picks out", async () => {
+  const personalize = vi
+    .fn<StickerSmithApi["stickers"]["personalize"]>()
+    .mockResolvedValue(null);
+  const { click, fillEmptyEmojis, unmount } = review({ personalize });
+  try {
+    expect(personalize).not.toHaveBeenCalled();
+    await act(async () =>
+      document
+        .querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]
+        .click(),
+    );
+    expect(personalize).toHaveBeenCalledWith({
+      packId: "pack",
+      examples: [],
+      targetIds: ["happy", "angry", "wave", "love"],
+    });
+    await click("😄");
+    await click("Undo");
+    await click("Skip");
+    await click("😠");
+    await click("Fill empty only (2)");
+    fillEmptyEmojis.mockRejectedValueOnce(Error("cannot save"));
+    await click("Save (3)");
+    expect(readLearning("pack").examples).toEqual([]);
+    await click("Save (3)");
+    expect(readLearning("pack").examples).toEqual([
+      { stickerId: "angry", emojis: ["😠"] },
+    ]);
+  } finally {
+    unmount();
+  }
+});
+
+it("cancels stale training on reset and ignores late results on disable", async () => {
+  const pending =
+    Promise.withResolvers<
+      Awaited<ReturnType<StickerSmithApi["stickers"]["personalize"]>>
+    >();
+  const personalize = vi
+    .fn<StickerSmithApi["stickers"]["personalize"]>()
+    .mockResolvedValue(null)
+    .mockImplementationOnce(() => pending.promise);
+  storeLearning("pack", {
+    enabled: true,
+    examples: [{ stickerId: "manual", emojis: ["👍"] }],
+  });
+  storeAliases("pack", [{ word: "happy", emoji: "🎈" }]);
+  const { click, unmount } = review({ personalize });
+  try {
+    expect(personalize.mock.calls[0][0]?.examples).toEqual([
+      { stickerId: "manual", emojis: ["👍"] },
+    ]);
+    await click("Reset pack learning");
+    expect(readLearning("pack").examples).toEqual([]);
+    expect(personalize).toHaveBeenCalledWith(null);
+    expect(readAliases("pack")).toHaveLength(1);
+    await act(async () =>
+      document
+        .querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]
+        .click(),
+    );
+    await act(async () =>
+      pending.resolve({
+        learned: 1,
+        predictions: [{ stickerId: "happy", emojis: ["🍌"] }],
+      }),
+    );
+    expect(document.body.textContent).not.toContain("Pack vision");
+    expect(readLearning("pack").enabled).toBe(false);
+  } finally {
+    unmount();
+  }
+});
+
+it("keeps saved decisions separate from arriving pack and agent suggestions and drops revoked proposals", async () => {
+  let notify = () => {};
+  let connection: ReviewConnection | null = {
+    client: "demo",
+    connectionId: "id",
+    attached: true,
+    plans: [],
+    grants: [],
+    emojiSuggestions: [
+      {
+        packId: "pack",
+        revision: "old",
+        suggestions: [{ stickerId: "angry", emojis: ["🥳"] }],
+      },
+      {
+        packId: "pack",
+        revision: "current",
+        suggestions: [{ stickerId: "angry", emojis: ["🍓"] }],
+      },
+    ],
+  };
+  storeLearning("pack", {
+    enabled: true,
+    examples: [{ stickerId: "manual", emojis: ["👍"] }],
+  });
+  const { click, fillEmptyEmojis, unmount } = review({
+    agent: {
+      state: async () => connection,
+      subscribe: (fn) => {
+        notify = fn;
+        return () => {};
+      },
+    },
+    personalize: async (input) =>
+      input
+        ? { learned: 1, predictions: [{ stickerId: "angry", emojis: ["🍌"] }] }
+        : null,
+  });
+  try {
+    await click("😄");
+    expect(document.body.textContent).toContain("🍌Pack vision");
+    expect(document.body.textContent).toContain("🍓Agent");
+    expect(document.body.textContent).not.toContain("🥳Agent");
+    expect(fillEmptyEmojis).not.toHaveBeenCalled();
+    connection = null;
+    await act(async () => notify());
+    expect(document.body.textContent).not.toContain("🍓Agent");
+    await click("🍌");
+    await click("Save (2)");
+    expect(fillEmptyEmojis.mock.calls[0][0].assignments).toEqual([
+      { stickerId: "happy", emojis: ["😄"] },
+      { stickerId: "angry", emojis: ["🍌"] },
+    ]);
+  } finally {
+    unmount();
   }
 });

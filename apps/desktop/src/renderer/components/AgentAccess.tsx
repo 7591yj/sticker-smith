@@ -127,6 +127,89 @@ function ReleaseDiff({ plan, review }: { plan: Plan; review: ReleaseReview }) {
   );
 }
 
+function ConnectAgent({ api }: { api: ReviewApi }) {
+  const [config, setConfig] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState("");
+  async function show() {
+    setCopied(false);
+    setError("");
+    try {
+      const server = await api.launchConfig();
+      setConfig(
+        JSON.stringify({ mcpServers: { "sticker-smith": server } }, null, 2),
+      );
+    } catch {
+      setError("Could not load the MCP settings.");
+    }
+  }
+  function close() {
+    setConfig("");
+    setError("");
+  }
+  return (
+    <>
+      <Button onClick={show} sx={{ textTransform: "none", my: 0.5 }}>
+        Connect agent
+      </Button>
+      <Dialog
+        open={!!config || !!error}
+        onClose={close}
+        fullWidth
+        maxWidth="sm"
+      >
+        <DialogTitle>Connect an agent with MCP</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={1.5}>
+            {error && <Alert severity="error">{error}</Alert>}
+            <Typography variant="body2">
+              Add this local stdio server in your agent’s MCP settings. If you
+              already have servers, add the Sticker Smith entry alongside them.
+            </Typography>
+            <Box
+              component="pre"
+              sx={{
+                m: 0,
+                p: 1.5,
+                bgcolor: "action.hover",
+                borderRadius: 1,
+                whiteSpace: "pre-wrap",
+                overflowWrap: "anywhere",
+                userSelect: "text",
+              }}
+            >
+              {config}
+            </Box>
+            <Typography variant="body2">
+              Start the server in your agent. When it connects, open Agent
+              access and choose a pack. For emoji suggestions, use an agent that
+              can view images. Nothing is shared until you grant access.
+            </Typography>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={close}>Close</Button>
+          <Button
+            variant="contained"
+            disabled={!config}
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(config);
+                setCopied(true);
+                setError("");
+              } catch {
+                setError("Select and copy the settings above.");
+              }
+            }}
+          >
+            {copied ? "Copied" : "Copy MCP settings"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </>
+  );
+}
+
 export function AgentAccess({
   api,
   packs,
@@ -142,16 +225,15 @@ export function AgentAccess({
     return unsubscribe;
   }, [api, refresh]);
 
+  if (!state) return <ConnectAgent api={api} />;
   return (
-    state && (
-      <ConnectedAgent
-        key={state.connectionId}
-        api={api}
-        packs={packs}
-        state={state}
-        refresh={refresh}
-      />
-    )
+    <ConnectedAgent
+      key={state.connectionId}
+      api={api}
+      packs={packs}
+      state={state}
+      refresh={refresh}
+    />
   );
 }
 
@@ -171,6 +253,7 @@ function ConnectedAgent({
     planId: string;
     review: ReleaseReview;
   }>();
+  const [copied, setCopied] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pending = state.plans.filter((p) => p.status === "pending");
@@ -285,16 +368,18 @@ function ConnectedAgent({
                 Connected client · <bdi>{state.client}</bdi>
               </Typography>
               <Typography variant="body2">
-                Share projects for this session. The agent can read metadata,
-                edit titles, emoji and order, and ask you to choose files. Only
-                you can approve Telegram changes.
+                Share projects for this session. Suggestion access allows
+                metadata and image previews. Draft access allows edits to
+                titles, emoji and order, and file import requests. Only you can
+                approve Telegram changes. Your agent may send shared images to
+                its provider.
               </Typography>
               {!packs.length && (
                 <Typography>Create or sync a project to share it.</Typography>
               )}
               {packs.map((pack) => {
                 const grant = state.grants.find((g) => g.packId === pack.id);
-                const set = (access: "none" | "draft" | "media") =>
+                const set = (access: ReviewState["grants"][number]["access"]) =>
                   run(() =>
                     api.setAccess({
                       connectionId: state.connectionId,
@@ -304,34 +389,71 @@ function ConnectedAgent({
                   );
                 return (
                   <Box key={pack.id}>
-                    <FormControlLabel
-                      control={
-                        <Switch
-                          checked={!!grant}
-                          onChange={(_, checked) =>
-                            set(checked ? "draft" : "none")
+                    <Typography variant="body2" fontWeight={600}>
+                      <bdi>{pack.name}</bdi> · {pack.source}
+                    </Typography>
+                    {grant?.access !== "suggest" && (
+                      <FormControlLabel
+                        control={
+                          <Switch
+                            checked={!!grant}
+                            onChange={(_, checked) =>
+                              set(checked ? "draft" : "none")
+                            }
+                          />
+                        }
+                        label="Allow draft edits"
+                      />
+                    )}
+                    {(!grant || grant.access === "suggest") && (
+                      <FormControlLabel
+                        control={
+                          <Switch
+                            checked={grant?.access === "suggest"}
+                            onChange={(_, checked) =>
+                              set(checked ? "suggest" : "none")
+                            }
+                          />
+                        }
+                        label="Emoji suggestions only · share image previews"
+                      />
+                    )}
+                    {grant && grant.access !== "suggest" && (
+                      <FormControlLabel
+                        control={
+                          <Checkbox
+                            checked={grant.access === "media"}
+                            onChange={(_, checked) =>
+                              set(checked ? "media" : "draft")
+                            }
+                          />
+                        }
+                        label="Allow the agent to read converted WebMs and image previews"
+                      />
+                    )}
+                    {(grant?.access === "suggest" ||
+                      grant?.access === "media") && (
+                      <Box>
+                        <Button
+                          size="small"
+                          disabled={busy}
+                          onClick={() =>
+                            run(async () => {
+                              await navigator.clipboard.writeText(
+                                `Use Sticker Smith MCP to inspect project ${JSON.stringify(pack.id)}. For untagged, ready stickers, call preview_stickers in batches of up to six. Match the expression, action or reaction to up to three ranked emoji per sticker. Skip uncertain matches. Use suggest_emojis with the current revision and a new requestId per batch. Leave all saved tags and draft data untouched. Do not call set_emojis or prepare_release.`,
+                              );
+                              setCopied(pack.id);
+                            })
                           }
-                        />
-                      }
-                      label={
-                        <>
-                          <bdi>{pack.name}</bdi> · {pack.source}
-                        </>
-                      }
-                    />
-                    {grant && (
-                      <Box ml={4}>
-                        <FormControlLabel
-                          control={
-                            <Checkbox
-                              checked={grant.access === "media"}
-                              onChange={(_, checked) =>
-                                set(checked ? "media" : "draft")
-                              }
-                            />
-                          }
-                          label="Allow the agent to read converted WebM files"
-                        />
+                        >
+                          {copied === pack.id
+                            ? "Copied · paste into your agent"
+                            : "Copy emoji request"}
+                        </Button>
+                        <Typography variant="caption" display="block">
+                          Paste the request into your agent, then open Review
+                          emoji to check its suggestions before saving.
+                        </Typography>
                       </Box>
                     )}
                   </Box>

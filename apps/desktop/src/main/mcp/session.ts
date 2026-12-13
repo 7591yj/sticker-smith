@@ -9,6 +9,7 @@ import {
   type InspectedRelease,
 } from "../services/telegram/pack/review";
 
+type Batch = NonNullable<ReviewState["emojiSuggestions"]>[number];
 type Grant = ReviewState["grants"][number];
 type Plan = ReviewState["plans"][number];
 type Pending = {
@@ -21,6 +22,7 @@ type Pending = {
 export class ToolError extends Error {}
 
 export class ReviewSession {
+  private batches = new Map<string, Batch>();
   private grants = new Map<string, Grant>();
   private plans = new Map<string, Pending>();
   private closed = false;
@@ -40,7 +42,11 @@ export class ReviewSession {
         plan.status = "expired";
       return { ...plan };
     });
-    return { grants: Array.from(this.grants.values()), plans };
+    return {
+      grants: Array.from(this.grants.values()),
+      plans,
+      emojiSuggestions: [...this.batches.values()],
+    };
   }
 
   close() {
@@ -60,7 +66,22 @@ export class ReviewSession {
     this.draftChanged(packId);
   }
 
+  propose(grant: Grant, batch: Batch) {
+    this.check(grant);
+    const previous = this.batches.get(grant.packId);
+    const entries =
+      previous?.revision === batch.revision ? previous.suggestions : [];
+    const merged = new Map(entries.map((item) => [item.stickerId, item]));
+    for (const item of batch.suggestions) merged.set(item.stickerId, item);
+    this.batches.set(grant.packId, {
+      ...batch,
+      suggestions: [...merged.values()],
+    });
+    this.notify();
+  }
+
   draftChanged(packId: string) {
+    this.batches.delete(packId);
     for (const { plan } of this.plans.values())
       if (plan.packId === packId && plan.status === "pending")
         plan.status = "expired";

@@ -80,8 +80,39 @@ off stops collection and use. **Clear history** removes learned choices and
 keeps aliases and approved tags. Preferences take effect immediately. Review
 does not upload media or require model weights.
 
+**Personalize this pack** is a separate opt-in under **Pack aliases and
+learning**. It keeps up to 50 confirmed sticker IDs and their emoji on
+this device. It works with numbered filenames. On your next review,
+repeated choices can fill unused suggestion slots. A compatible local
+vision model, when available, learns from the converted artwork and saved
+choices in this pack. Existing imported tags are never enrolled automatically.
+Turning the switch off pauses collection and use. **Reset pack learning**
+forgets the examples and keeps saved tags, aliases and other packs intact.
+
 See [the offline evaluation guide](scripts/emoji-review.md) for the development
 experiment and the creator study still needed before considering downloads.
+
+## Ask a connected agent to suggest emoji
+
+Choose **Connect agent** in the sidebar and copy the MCP settings into a
+client that supports image results. Start the server in your client.
+In **Agent access**, enable **Emoji suggestions only** for the pack. This
+shares project metadata and PNG previews of converted stickers for this
+session. Your agent may send these images to its provider. This permission
+does not allow WebM reads, draft edits, imports or release requests.
+
+Use **Copy emoji request** and paste it into your agent. The agent can call
+`inspect_project`, then `preview_stickers` with the pack ID, current revision
+and up to six sticker IDs. Each image contains up to three frames. It can
+call `suggest_emojis` with the same revision, a fresh request ID and up to 100
+`{stickerId, emojis}` entries for untagged stickers. Each entry contains one
+to three ranked emoji. Later batches can update earlier suggestions.
+
+Keep the agent connected and open **Review emoji**. Check suggestions labeled
+**Agent**, accept, skip or undo, then save. Proposals are session-only and
+bound to the current draft revision. Changing access or disconnecting removes
+pending proposals. Individual picks you save can train local personalization
+if enabled. Offline personalization itself makes no requests to an agent.
 
 ## Local MCP draft preparation
 
@@ -115,9 +146,9 @@ profile for both launches.
   quits when the client closes stdin.
 
 1. After the client connects, open **Agent access** in the sidebar.
-   Check the client name and share only the projects you want
-   the connected client to inspect and edit. Sharing allows metadata and draft
-   changes. A separate checkbox permits `read_media` to return validated
+   Check the client name. Enable **Allow draft edits** only on projects you
+   want the connected client to inspect and edit. This permits metadata and
+   draft changes. A separate checkbox permits `read_media` to return validated
    converted WebMs, including future conversions in that project. Importing
    uses a desktop file picker. The client cannot supply a path or read originals.
 2. Use `list_projects` and `inspect_project` for IDs and the current `revision`.

@@ -68,6 +68,10 @@
     ],
     "extraResources": [
       {
+        "from": "scripts/personalize.py",
+        "to": "personalize.py"
+      },
+      {
         "from": "../../tg-webm-converter/dist/backend",
         "to": "backend",
         "filter": [

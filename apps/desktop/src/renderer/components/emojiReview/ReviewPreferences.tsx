@@ -11,23 +11,30 @@ import Typography from "@mui/material/Typography";
 import {
   readAliases,
   readHistory,
+  readLearning,
+  storeLearning,
   storeAliases,
   storeHistory,
 } from "./preferences";
 import { wordsIn } from "./suggestions";
 
 type Aliases = ReturnType<typeof readAliases>;
+type Learning = ReturnType<typeof readLearning>;
 type History = ReturnType<typeof readHistory>;
 
 export function ReviewPreferences({
   packId,
   history,
+  learning,
+  setLearning,
   aliases,
   setHistory,
   setAliases,
 }: {
   packId: string;
   history: History;
+  learning: Learning;
+  setLearning: (learning: Learning) => void;
   aliases: Aliases;
   setHistory: (history: History) => void;
   setAliases: (aliases: Aliases) => void;
@@ -37,6 +44,16 @@ export function ReviewPreferences({
   const [error, setError] = useState(false);
   const [word, extra] = wordsIn(label);
   const emoji = emojiSchema.safeParse(symbol).data;
+
+  function saveLearning(next: Learning) {
+    try {
+      storeLearning(packId, next);
+      setLearning(next);
+      setError(false);
+    } catch {
+      setError(true);
+    }
+  }
 
   function save(next: History | Aliases) {
     try {
@@ -62,7 +79,8 @@ export function ReviewPreferences({
         variant="body2"
         sx={{ cursor: "pointer" }}
       >
-        Pack aliases and learning · {history.enabled ? "On" : "Off"}
+        Pack aliases and learning ·{" "}
+        {history.enabled || learning.enabled ? "On" : "Off"}
       </Typography>
       <Stack spacing={1} sx={{ pt: 1 }}>
         <Typography variant="caption">
@@ -107,7 +125,7 @@ export function ReviewPreferences({
         </Stack>
         <Stack direction="row" justifyContent="space-between">
           <FormControlLabel
-            label="Learn from saved choices"
+            label="Learn filename words across packs"
             control={
               <Switch
                 checked={history.enabled}
@@ -125,6 +143,31 @@ export function ReviewPreferences({
         <Typography variant="caption" color="text.secondary">
           Uses filename words and emoji across packs. Turning this off pauses
           collection and use. Clearing history keeps aliases and tags.
+        </Typography>
+        <Stack direction="row" justifyContent="space-between">
+          <FormControlLabel
+            label="Personalize this pack"
+            control={
+              <Switch
+                checked={learning.enabled}
+                onChange={(_, enabled) =>
+                  saveLearning({ ...learning, enabled })
+                }
+              />
+            }
+          />
+          <Button
+            disabled={!learning.examples.length}
+            onClick={() => saveLearning({ ...learning, examples: [] })}
+          >
+            Reset pack learning
+          </Button>
+        </Stack>
+        <Typography variant="caption" color="text.secondary">
+          Learns from up to 50 saved choices in this pack for your next review (
+          {learning.examples.length} remembered). Uses repeated emoji and, if
+          installed, a local vision model. Turning this off pauses learning and
+          use. Reset keeps your tags and aliases.
         </Typography>
         {error && (
           <Alert severity="error">

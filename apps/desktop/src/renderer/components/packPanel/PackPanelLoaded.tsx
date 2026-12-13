@@ -177,6 +177,7 @@ export function PackPanelLoaded(props: PackPanelLoadedProps) {
       >
         <StickerList
           packId={pack.id}
+          revision={pack.updatedAt}
           stickers={derived.stickers}
           iconStickerId={pack.iconStickerId}
           toolbarNotice={getUnsupportedTelegramNotice(details)}

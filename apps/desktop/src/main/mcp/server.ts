@@ -9,6 +9,7 @@ import {
   reorderStickerSchema,
   setManyStickerEmojisSchema,
   stickerIdSchema,
+  suggestionSchema,
   telegramShortNameSchema,
   telegramRequiredEmojiListSchema,
 } from "@sticker-smith/shared";
@@ -21,6 +22,7 @@ import {
   validateTelegramPackStickers,
 } from "../services/telegram/pack/updateStickers";
 import { isWithinDirectory } from "../utils/fsUtils";
+import { previewStrip } from "./previews";
 import { type ReviewSession, ToolError } from "./session";
 
 const project = listStickersSchema.strict();
@@ -45,20 +47,24 @@ async function result(action: () => Promise<unknown>) {
       ],
     };
   } catch (error) {
-    // Error text from the filesystem, converter or TDLib must never cross stdio.
-    return {
-      isError: true,
-      content: [
-        {
-          type: "text" as const,
-          text:
-            error instanceof ToolError
-              ? error.message
-              : "Request failed. Check the draft in Sticker Smith.",
-        },
-      ],
-    };
+    return failure(error);
   }
+}
+
+function failure(error: unknown) {
+  // Error text from the filesystem, converter or TDLib must never cross stdio.
+  return {
+    isError: true,
+    content: [
+      {
+        type: "text" as const,
+        text:
+          error instanceof ToolError
+            ? error.message
+            : "Request failed. Check the draft in Sticker Smith.",
+      },
+    ],
+  };
 }
 
 export function createDraftServer(
@@ -93,6 +99,8 @@ export function createDraftServer(
   ) {
     return result(async () => {
       const grant = session.grant(input.packId);
+      if (grant.access === "suggest" && name !== "suggest_emojis")
+        throw new ToolError("This project allows emoji suggestions only.");
       const key = JSON.stringify([name, input]);
       const cached = requests.get(input.requestId);
       if (cached && (cached.grant !== grant || cached.key !== key))
@@ -158,6 +166,33 @@ export function createDraftServer(
       }),
   );
 
+  async function media(
+    grant: Grant,
+    stickerId: string,
+    preview?: { revision: string },
+  ) {
+    session.check(grant);
+    if (grant.access !== "media" && !(preview && grant.access === "suggest"))
+      throw new ToolError("Media permission required in Sticker Smith.");
+    const details = await library.getPack(grant.packId);
+    if (preview) guard(grant, preview.revision)(details.pack.updatedAt);
+    const item = details.stickers.find((s) => s.id === stickerId);
+    if (!item?.sha256 || (item.downloadState && item.downloadState !== "ready"))
+      throw Error();
+    const root = await fs.realpath(details.pack.rootPath);
+    const file = await fs.realpath(item.absolutePath);
+    if (!isWithinDirectory(file, path.join(root, "webm"))) throw Error();
+    const mode =
+      !item.telegram && item.id === details.pack.iconStickerId
+        ? "icon"
+        : "sticker";
+    const backend = await resolveBackendCommand();
+    const output = await validateOutputWithHash(file, mode, backend);
+    session.check(grant);
+    if (output.sha256 !== item.sha256) throw Error();
+    return { output, backend };
+  }
+
   server.registerTool(
     "read_media",
     {
@@ -168,33 +203,71 @@ export function createDraftServer(
     ({ packId, stickerId }) =>
       result(async () => {
         const grant = session.grant(packId);
-        if (grant.access !== "media")
-          throw new ToolError("Media permission required in Sticker Smith.");
-        const details = await library.getPack(packId);
-        const item = details.stickers.find((s) => s.id === stickerId);
-        const root = await fs.realpath(details.pack.rootPath);
-        if (
-          !item?.sha256 ||
-          (item.downloadState && item.downloadState !== "ready")
-        )
-          throw Error();
-        const file = await fs.realpath(item.absolutePath);
-        if (!isWithinDirectory(file, path.join(root, "webm"))) throw Error();
-        const mode =
-          !item.telegram && item.id === details.pack.iconStickerId
-            ? "icon"
-            : "sticker";
-        const output = await validateOutputWithHash(
-          file,
-          mode,
-          await resolveBackendCommand(),
-        );
+        const { output } = await media(grant, stickerId);
         session.check(grant);
-        if (output.sha256 !== item.sha256) throw Error();
         return {
           mimeType: "video/webm",
           data: output.buffer.toString("base64"),
         };
+      }),
+  );
+
+  server.registerTool(
+    "preview_stickers",
+    {
+      description:
+        "View PNG previews for emoji categorization. Each ID precedes its image with up to three frames in time order. Requires suggestion or media permission. Use suggest_emojis to propose choices.",
+      inputSchema: project.extend({
+        ...version,
+        stickerIds: z.array(stickerIdSchema).min(1).max(6),
+      }),
+    },
+    async ({ packId, revision, stickerIds }) => {
+      try {
+        const grant = session.grant(packId);
+        const content = [];
+        for (const stickerId of stickerIds) {
+          const { output, backend } = await media(grant, stickerId, {
+            revision,
+          });
+          content.push({
+            type: "text" as const,
+            text: JSON.stringify({ stickerId }),
+          });
+          content.push(await previewStrip(output, backend));
+          session.check(grant);
+        }
+        return { content };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "suggest_emojis",
+    {
+      description:
+        "Propose up to three ranked emoji per untagged sticker for the creator to review in Review emoji. Leaves saved tags untouched. Omit uncertain stickers.",
+      inputSchema: project.extend({
+        ...mutation,
+        suggestions: z.array(suggestionSchema).min(1).max(100),
+      }),
+    },
+    (input) =>
+      once("suggest_emojis", input, async (grant, check) => {
+        const { packId, revision, suggestions } = input;
+        const details = await library.getPack(packId);
+        check(details.pack.updatedAt);
+        const empty = new Set(
+          details.stickers.filter((s) => !s.emojiList.length).map((s) => s.id),
+        );
+        for (const item of suggestions) {
+          if (!empty.delete(item.stickerId))
+            throw new ToolError("Use each untagged sticker ID at most once.");
+        }
+        session.propose(grant, { packId, revision, suggestions });
+        return { proposed: suggestions.length, revision };
       }),
   );
 
@@ -283,7 +356,8 @@ export function createDraftServer(
   server.registerTool(
     "set_emojis",
     {
-      description: "Set emoji on a batch of draft stickers.",
+      description:
+        "Directly replace saved tags on draft stickers. Use suggest_emojis for creator review instead.",
       inputSchema: setManyStickerEmojisSchema.extend(mutation).strict(),
     },
     (input) =>

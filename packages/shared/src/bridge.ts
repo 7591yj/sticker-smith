@@ -1,4 +1,4 @@
-import type { FillEmptyEmojisInput } from "./schema";
+import type { EmojiPredictions, PersonalizeInput, FillEmptyEmojisInput } from "./schema";
 import type {
   ConversionJobEvent,
   ConvertInput,
@@ -79,6 +79,7 @@ export interface StickerSmithApi {
       directoryPath?: string;
     }) => Promise<ImportResult>;
     setEmojis: (input: SetStickerEmojisInput) => Promise<StickerPackDetails>;
+    personalize: (input: PersonalizeInput | null) => Promise<EmojiPredictions | null>;
     fillEmptyEmojis: (input: FillEmptyEmojisInput) => Promise<StickerPackDetails>;
     setEmojisMany: (
       input: SetManyStickerEmojisInput,

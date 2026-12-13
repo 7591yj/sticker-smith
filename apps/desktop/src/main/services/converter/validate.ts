@@ -111,7 +111,7 @@ export async function validateOutputWithHash(
   ) {
     await verifySingleFrameSource(source, backend);
   }
-  return { sizeBytes: buffer.length, sha256, buffer };
+  return { sizeBytes: buffer.length, sha256, buffer, frameCount };
 }
 
 async function verifyBytes(

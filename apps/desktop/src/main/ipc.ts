@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import type { IpcMainInvokeEvent, OpenDialogOptions } from "electron";
 import path from "node:path";
 
@@ -19,6 +19,7 @@ import {
   importFilesSchema,
   listStickersSchema,
   moveStickerSchema,
+  personalizeSchema,
   publishLocalPackSchema,
   renameStickerSchema,
   renameManyStickersSchema,
@@ -38,6 +39,7 @@ import { mainProcessDialogStrings } from "./config/windowConfig";
 import { createBroadcastEmitter } from "./ipc/eventBus";
 import { ConverterService } from "./services/converter/service";
 import { LibraryService } from "./services/library/service";
+import { createPersonalizer } from "./services/personalize";
 import { SettingsService } from "./services/settingsService";
 import { ShellService } from "./services/shellService";
 import { TelegramService } from "./services/telegram/service";
@@ -304,6 +306,10 @@ function registerPackIpc() {
 }
 
 function registerStickerIpc() {
+  const personalize = createPersonalizer(libraryService);
+  safeHandle("stickers.personalize", (_event, input: unknown) =>
+    personalize(personalizeSchema.nullable().parse(input)),
+  );
   safeHandle("stickers.importFiles", async (_event, input: unknown) =>
     importStickerFiles(input),
   );
@@ -359,6 +365,12 @@ function registerReview() {
     },
     createBroadcastEmitter("review.changed"),
   );
+  safeHandle("review.launchConfig", () => ({
+    command: app.isPackaged && process.platform === "linux" && process.env.APPIMAGE
+      ? process.env.APPIMAGE
+      : process.execPath,
+    args: app.isPackaged ? ["--mcp"] : [app.getAppPath(), "--mcp"],
+  }));
   safeHandle("review.state", () => host.state());
   safeHandle("review.disconnect", (_event, input: unknown) => {
     const { connectionId } = connectionSchema.parse(input);

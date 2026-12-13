@@ -12,10 +12,16 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { EmojiPickerDialog } from "../EmojiPickerDialog";
 import { FilePreview } from "../fileBrowser";
-import { readAliases, readHistory, rememberChoices } from "./preferences";
+import {
+  readAliases,
+  readHistory,
+  readLearning,
+  rememberChoices,
+} from "./preferences";
 import { ReviewPreferences } from "./ReviewPreferences";
 import { studyRanker } from "./study";
-import { createRanker } from "./suggestions";
+import { createRanker, mergeSuggestions, packFavorites } from "./suggestions";
+import { useAgentSuggestions, usePersonalization } from "./usePersonalization";
 
 type Decision = { stickerId: string; emojis: string[]; bulk?: boolean };
 type Step = { focus: string | undefined; decisions: Decision[] };
@@ -24,14 +30,26 @@ const empty: string[] = [];
 export default function EmojiReviewDialog({
   packId,
   stickers,
+  revision,
+  allStickers = stickers,
   onClose,
   refreshDetails,
 }: {
   packId: string;
   stickers: StickerItem[];
+  revision?: string;
+  allStickers?: StickerItem[];
   onClose: () => void;
   refreshDetails: () => Promise<unknown>;
 }) {
+  const [learning, setLearning] = useState(() => readLearning(packId));
+  const { examples, predictions, learned, status } = usePersonalization(
+    packId,
+    learning,
+    allStickers,
+    stickers,
+  );
+  const agent = useAgentSuggestions(packId, revision);
   const [history, setHistory] = useState(readHistory);
   const [aliases, setAliases] = useState(() => readAliases(packId));
   const [steps, setSteps] = useState<Step[]>([]);
@@ -46,13 +64,23 @@ export default function EmojiReviewDialog({
     const rank = import.meta.env.DEV
       ? studyRanker(baseline, import.meta.env.VITE_EMOJI_STUDY)
       : baseline;
+    const frequent = packFavorites(examples);
     return stickers
       .filter((item) => !item.emojiList.length)
       .map((sticker) => ({
         sticker,
-        suggestions: rank(sticker.originalFileName, sticker.relativePath),
+        suggestions:
+          import.meta.env.DEV && import.meta.env.VITE_EMOJI_STUDY
+            ? rank(sticker.originalFileName, sticker.relativePath)
+            : mergeSuggestions(
+                baseline(sticker.originalFileName),
+                agent.get(sticker.id),
+                predictions.get(sticker.id),
+                !!learned,
+                frequent,
+              ),
       }));
-  }, [stickers, aliases, history]);
+  }, [stickers, aliases, history, examples, agent, predictions, learned]);
 
   const decisions = new Map(
     steps.flatMap((step) =>
@@ -146,6 +174,11 @@ export default function EmojiReviewDialog({
             {pending.length} left · {approved.length} to save ·{" "}
             {stickers.length - items.length} already tagged
           </Typography>
+          {status && (
+            <Typography variant="caption" color="text.secondary">
+              {status}
+            </Typography>
+          )}
           {items.length > 0 && (
             <TextField
               select
@@ -247,7 +280,15 @@ export default function EmojiReviewDialog({
           </Typography>
           {!saving && (
             <ReviewPreferences
-              {...{ packId, history, aliases, setHistory, setAliases }}
+              {...{
+                packId,
+                history,
+                aliases,
+                learning,
+                setLearning,
+                setHistory,
+                setAliases,
+              }}
             />
           )}
           {error && <Alert severity="error">{error}</Alert>}

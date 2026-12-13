@@ -74,7 +74,7 @@ async function fixture() {
     if (response.isError) throw Error(text);
     return JSON.parse(text) as unknown;
   };
-  const share = (access: "none" | "media" | "draft" = "draft") =>
+  const share = (access: "none" | "media" | "draft" | "suggest" = "draft") =>
     session.setAccess({ packId, access });
   const prepare = async (requestId = "review") => {
     const revision = (await library.getPack(packId)).pack.updatedAt;
@@ -131,6 +131,8 @@ it("exposes only draft tools and checks access again on replay, job lookup and m
     "list_projects",
     "inspect_project",
     "read_media",
+    "preview_stickers",
+    "suggest_emojis",
     "stage_import",
     "check_job",
     "rename_draft",
@@ -551,4 +553,123 @@ mediaTest(
     expect(receipt).not.toContain(f.root);
   },
   15000,
+);
+
+it("accepts only current untagged proposals and clears them when access changes", async () => {
+  const { library, root, packId, share, call, session } = await fixture();
+  const file = path.join(root, "test.png");
+  await fs.writeFile(file, "test");
+  const { imported } = await library.importFiles(packId, [file]);
+  const id = imported[0].id;
+  const pack = await library.getPack(packId);
+  const suggestion = { stickerId: id, emojis: ["😃", "😄"] };
+  const request = {
+    packId,
+    revision: pack.pack.updatedAt,
+    requestId: "sample",
+    suggestions: [suggestion],
+  };
+  await expect(call("suggest_emojis", request)).rejects.toThrow(/access/);
+  share("suggest");
+  await expect(
+    call("set_emojis", {
+      packId,
+      stickerIds: [id],
+      emojis: tags,
+      revision: request.revision,
+      requestId: "edit",
+    }),
+  ).rejects.toThrow(/suggestions only/);
+  await expect(
+    call("prepare_release", {
+      packId,
+      revision: request.revision,
+      requestId: "publish",
+    }),
+  ).rejects.toThrow(/suggestions only/);
+  await expect(
+    call("suggest_emojis", {
+      ...request,
+      revision: "previous",
+      requestId: "old",
+    }),
+  ).rejects.toThrow(/changed/);
+  await expect(
+    call("suggest_emojis", {
+      ...request,
+      suggestions: [suggestion, suggestion],
+      requestId: "duplicate",
+    }),
+  ).rejects.toThrow(/once/);
+  expect(await call("suggest_emojis", request)).toEqual({
+    proposed: 1,
+    revision: request.revision,
+  });
+  await call("suggest_emojis", request);
+  expect(session.state().emojiSuggestions).toEqual([
+    { packId, revision: request.revision, suggestions: [suggestion] },
+  ]);
+  expect(await library.getPack(packId)).toEqual(pack);
+  share("none");
+  expect(session.state().emojiSuggestions).toEqual([]);
+  share();
+  const saved = await library.setStickerEmojis({
+    packId,
+    stickerId: id,
+    emojis: tags,
+  });
+  await expect(
+    call("suggest_emojis", {
+      ...request,
+      revision: saved.pack.updatedAt,
+      requestId: "tagged",
+    }),
+  ).rejects.toThrow(/untagged/);
+});
+
+mediaTest(
+  "returns native PNG frames only with media access and the original hash",
+  async () => {
+    const { packId, library, share, sticker, client } = await ready();
+    const details = await library.getPack(packId);
+    const preview = () =>
+      client.callTool({
+        name: "preview_stickers",
+        arguments: {
+          packId,
+          revision: details.pack.updatedAt,
+          stickerIds: [sticker.id],
+        },
+      });
+    expect((await preview()).isError).toBe(true);
+    share("suggest");
+    expect(
+      (
+        await client.callTool({
+          name: "read_media",
+          arguments: { packId, stickerId: sticker.id },
+        })
+      ).isError,
+    ).toBe(true);
+    const result = await preview();
+    const [, image] = z
+      .tuple([
+        z.object({
+          type: z.literal("text"),
+          text: z.literal(JSON.stringify({ stickerId: sticker.id })),
+        }),
+        z.object({
+          type: z.literal("image"),
+          mimeType: z.literal("image/png"),
+          data: z.string(),
+        }),
+      ])
+      .parse(result.content);
+    const png = Buffer.from(image.data, "base64");
+    expect(png.subarray(1, 4).toString()).toBe("PNG");
+    expect(png.readUInt32BE(16)).toBe(3 * 256);
+    expect(png.readUInt32BE(20)).toBe(256);
+    await fs.writeFile(sticker.absolutePath, "changed");
+    expect((await preview()).isError).toBe(true);
+  },
 );

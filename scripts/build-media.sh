@@ -46,9 +46,11 @@ export PKG_CONFIG_PATH="$prefix/lib/pkgconfig"
   --disable-shared --enable-static --disable-debug --disable-doc --disable-network --disable-ffplay \
   --disable-encoders --enable-encoder=libvpx_vp9,png,rawvideo,wrapped_avframe \
   --disable-muxers --enable-muxer=webm,image2pipe,rawvideo,null --disable-devices \
-  --disable-filters --enable-filter=scale,format,pad,setsar,fps,trim,atrim,transpose,hflip,vflip,rotate,alphaextract \
+  --disable-filters --enable-filter=scale,format,pad,setsar,fps,trim,atrim,transpose,hflip,vflip,rotate,alphaextract,select,tile \
   --disable-protocols --enable-protocol=file,pipe ${ff_flags[@]+"${ff_flags[@]}"}
 grep -q '^#define CONFIG_LIBVPX_VP9_ENCODER 1' config_components.h
+grep -q '^#define CONFIG_SELECT_FILTER 1' config_components.h
+grep -q '^#define CONFIG_TILE_FILTER 1' config_components.h
 make -j"$jobs" install-progs
 mkdir -p "$prefix/licenses"
 cp COPYING.LGPLv2.1 LICENSE.md ../libvpx-1.17.0/{LICENSE,PATENTS} "$prefix/licenses/"

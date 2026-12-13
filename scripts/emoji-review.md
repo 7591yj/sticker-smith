@@ -1,9 +1,35 @@
 # Evaluating offline emoji review
 
-The shipped app uses the lightweight ranker. Choose one visual model per
+The default app uses the lightweight ranker. Choose one visual model per
 study. The [TinyCLIP prototype](tinyclip/README.md) uses a locally exported
 ONNX scorer. The commands below use macOS Vision. Both run in a separate
 process before review. Sticker Smith neither bundles nor fetches weights.
+
+## Optional on-device pack personalization
+
+The desktop can use a locally provided [Telegram emoji classifier](https://huggingface.co/nyuuzyou/stickers/tree/41c1d7af1d1336b7b49c8293879e89160ab7be54)
+with the SHA-256 digest in [personalize.py](../apps/desktop/scripts/personalize.py).
+No checkpoint, Torch runtime or model downloader is bundled. Set
+`STICKER_SMITH_EMOJI_MODEL` to the absolute path of the existing checkpoint
+and `STICKER_SMITH_EMOJI_PYTHON` to an interpreter with PyTorch (tested with
+Python 3.12 and PyTorch 2.7.1). In development the defaults are
+`.cache/emoji-model/telegram.pt` and the project `.venv` interpreter. Packaged
+defaults are `emoji-model/telegram.pt` and the `.venv` interpreter under
+Electron's user data directory. The helper uses the desktop FFmpeg resolver.
+No configuration is required for filename and repeated-emoji suggestions.
+
+Enable **Personalize this pack** in **Review emoji**, save individual choices,
+then reopen review. The helper runs separately, fitting a regularized linear
+classifier update in memory on each review. Each sticker has equal weight,
+divided over sampled frames and supported labels. Stills use one frame,
+animations use the midpoints of thirds, and probabilities are averaged per
+sticker. Only the saved examples that still match the pack participate.
+The original model stays unchanged. No weights, frames or features are
+written by the helper. Closing review, pausing or resetting cancels the job.
+If the helper is unavailable, review continues with local suggestions.
+For a local end-to-end fixture check with weights already installed, run
+`STICKER_SMITH_MODEL_TESTS=1 pnpm --dir apps/desktop test tests/personalize.test.ts`.
+This tests the integration and supplies no creator performance data.
 
 ## Running the three conditions
 

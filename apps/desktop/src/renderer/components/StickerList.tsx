@@ -37,6 +37,7 @@ import type {
 } from "./stickerList/types";
 
 interface Props {
+  revision?: string;
   packId: string;
   stickers: StickerItem[];
   iconStickerId: string | null;
@@ -46,6 +47,7 @@ interface Props {
 }
 
 export function StickerList({
+  revision,
   packId,
   stickers,
   iconStickerId,
@@ -215,6 +217,8 @@ export function StickerList({
         <Suspense fallback={null}>
           <EmojiReviewDialog
             packId={packId}
+            revision={revision}
+            allStickers={stickers}
             stickers={visibleStickers}
             refreshDetails={refreshDetails}
             onClose={() => setReviewPack(null)}

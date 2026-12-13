@@ -18,13 +18,17 @@ it("separates media consent from sharing and submits only the visible Telegram r
   let connected = false;
   let changed = () => {};
   const api: ReviewApi = {
+    launchConfig: async () => ({
+      command: "/test/Sticker Smith",
+      args: ["--mcp"],
+    }),
     state: async () => (connected ? structuredClone(state) : null),
     subscribe: (listener) => {
       changed = listener;
       return () => {};
     },
     setAccess: vi.fn(async (input) => {
-      state.grants = [input];
+      state.grants = input.access === "none" ? [] : [input];
     }),
     decline: vi.fn(),
     disconnect: vi.fn(async () => {
@@ -70,11 +74,45 @@ it("separates media consent from sharing and submits only the visible Telegram r
   };
   await act(async () => root.render(<AgentAccess api={api} packs={[pack]} />));
   expect(document.body.textContent).not.toContain("Agent access");
+  await click("Connect agent");
+  expect(JSON.parse(document.querySelector("pre")!.textContent!)).toEqual({
+    mcpServers: {
+      "sticker-smith": { command: "/test/Sticker Smith", args: ["--mcp"] },
+    },
+  });
+  expect(api.setAccess).not.toHaveBeenCalled();
   await act(async () => {
     connected = true;
     changed();
   });
   await click("Agent access · 0 shared");
+  const writeText = vi.fn(async (_text: string) => {});
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  onTestFinished(() => {
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  });
+  await act(async () =>
+    document.querySelectorAll<HTMLInputElement>("input")[1].click(),
+  );
+  expect(api.setAccess).toHaveBeenCalledWith({
+    connectionId: state.connectionId,
+    packId: pack.id,
+    access: "suggest",
+  });
+  expect(document.body.textContent).not.toContain("Allow draft edits");
+  await click("Copy emoji request");
+  const prompt = writeText.mock.calls[0][0];
+  expect(prompt).toContain(pack.id);
+  expect(prompt).toContain("preview_stickers");
+  expect(prompt).toContain("suggest_emojis");
+  await act(async () =>
+    document.querySelector<HTMLInputElement>("input")?.click(),
+  );
   await act(async () =>
     document.querySelector<HTMLInputElement>("input")?.click(),
   );
