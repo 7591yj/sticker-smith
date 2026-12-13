@@ -699,15 +699,19 @@ it.each([1, 2, 3])(
             stickers={stickers}
             iconStickerId={null}
             revision="current"
+            linked={false}
+            rootPath="/tmp/pack"
+            inspector={false}
+            setInspector={vi.fn()}
             refreshDetails={vi.fn().mockResolvedValue({})}
             refreshPacks={vi.fn()}
           />,
         ),
       );
-      expect(container.textContent).not.toContain("Auto-fill emoji");
+      expect(container.textContent).toContain("Auto-fill emoji (1)");
       await act(async () =>
         container
-          .querySelector<HTMLButtonElement>('button[aria-label="Select All"]')!
+          .querySelector<HTMLButtonElement>('button.select-all')!
           .click(),
       );
       const ask = [...container.querySelectorAll("button")].find(

@@ -6,6 +6,7 @@ export interface PreviewProps {
   relativePath: string;
   kind?: string;
   downloadState?: DownloadState;
+  embedded?: boolean;
   placeholderLabel?: string;
 }
 

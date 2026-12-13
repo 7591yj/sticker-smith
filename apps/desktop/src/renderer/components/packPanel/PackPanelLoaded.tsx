@@ -1,3 +1,4 @@
+import { useState } from "react";
 import Button from "@mui/material/Button";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
@@ -56,7 +57,10 @@ function PackSyncErrorBanner({ message }: { message: string }) {
 
 function getUnsupportedTelegramNotice(details: StickerPackDetails) {
   const { pack } = details;
-  if (pack.source !== "telegram" || pack.telegram?.syncState !== "unsupported") {
+  if (
+    pack.source !== "telegram" ||
+    pack.telegram?.syncState !== "unsupported"
+  ) {
     return null;
   }
   const format = pack.telegram.format;
@@ -97,6 +101,7 @@ export function PackPanelLoaded(props: PackPanelLoadedProps) {
     onDownloadTelegramPackMedia,
   } = props;
   const { pack } = details;
+  const [inspector, setInspector] = useState(true);
   const retryIds = details.stickers
     .filter(
       (item) =>
@@ -175,15 +180,24 @@ export function PackPanelLoaded(props: PackPanelLoadedProps) {
           flexDirection: "column",
         }}
       >
-        <StickerList
-          packId={pack.id}
-          revision={pack.updatedAt}
-          stickers={derived.stickers}
-          iconStickerId={pack.iconStickerId}
-          toolbarNotice={getUnsupportedTelegramNotice(details)}
-          refreshDetails={() => props.refreshDetails(pack.id)}
-          refreshPacks={props.refreshPacks}
-        />
+        {derived.telegramUnsupported ? (
+          getUnsupportedTelegramNotice(details)
+        ) : (
+          <StickerList
+            rootPath={pack.rootPath}
+            inspector={inspector}
+            setInspector={setInspector}
+            linked={!!pack.telegram}
+            canUndo={details.canUndo}
+            canRedo={details.canRedo}
+            packId={pack.id}
+            revision={pack.updatedAt}
+            stickers={derived.stickers}
+            iconStickerId={pack.iconStickerId}
+            refreshDetails={() => props.refreshDetails(pack.id)}
+            refreshPacks={props.refreshPacks}
+          />
+        )}
       </Box>
       <RenameDialog
         open={props.renaming}

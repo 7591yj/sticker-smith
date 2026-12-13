@@ -1,3 +1,4 @@
+import "./workspace.css";
 import { useCallback, useState, type MouseEvent as ReactMouseEvent } from "react";
 import Box from "@mui/material/Box";
 import CssBaseline from "@mui/material/CssBaseline";

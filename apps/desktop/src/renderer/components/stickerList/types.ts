@@ -7,7 +7,14 @@ export type StickerContextMenuState = {
   stickerIds: string[];
 } | null;
 
-export type StickerFilter = "all" | "draft" | "ready" | "synced" | "modified" | "failed";
+export type StickerFilter =
+  | "all"
+  | "draft"
+  | "ready"
+  | "synced"
+  | "modified"
+  | "oversized"
+  | "failed";
 export type StickerSort = "index" | "emoji" | "size";
 export type FilterCounts = Record<StickerFilter, number>;
 
@@ -18,7 +25,7 @@ export interface StickerSelectionState {
   setSelectionAnchorId: Dispatch<SetStateAction<string | null>>;
   selectOnly: (stickerId: string) => void;
   handleStickerClick: (
-    event: MouseEvent<HTMLDivElement>,
+    event: MouseEvent<HTMLElement>,
     sticker: StickerItem,
   ) => void;
 }
