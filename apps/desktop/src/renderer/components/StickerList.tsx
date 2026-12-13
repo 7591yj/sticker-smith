@@ -1,9 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Box from "@mui/material/Box";
 import type { StickerItem, StickerPackDetails } from "@sticker-smith/shared";
 import { appTokens } from "../../theme/appTokens";
-import { EmojiPickerDialog } from "./EmojiPickerDialog";
 import { StickerBrowser } from "./stickerList/StickerBrowser";
+
+const EmojiPickerDialog = lazy(() =>
+  import("./EmojiPickerDialog").then((module) => ({
+    default: module.EmojiPickerDialog,
+  })),
+);
 import { DeleteStickersDialog } from "./stickerList/DeleteStickersDialog";
 import { StickerContextMenu } from "./stickerList/StickerContextMenu";
 import { StickerInspector } from "./stickerList/StickerInspector";
@@ -196,20 +201,22 @@ export function StickerList({
         onConfirm={handleDeleteConfirm}
       />
       {emojiEditStickerIds ? (
-        <EmojiPickerDialog
-          open
-          title={
-            emojiEditStickerIds.length === 1
-              ? appTokens.copy.dialogs.editEmojis
-              : appTokens.copy.dialogs.editSelectedEmojis
-          }
-          initialEmojis={initialEmojiSelection(
-            emojiEditStickerIds,
-            data.stickerById,
-          )}
-          onConfirm={handleEmojiConfirm}
-          onClose={() => setEmojiEditStickerIds(null)}
-        />
+        <Suspense fallback={null}>
+          <EmojiPickerDialog
+            open
+            title={
+              emojiEditStickerIds.length === 1
+                ? appTokens.copy.dialogs.editEmojis
+                : appTokens.copy.dialogs.editSelectedEmojis
+            }
+            initialEmojis={initialEmojiSelection(
+              emojiEditStickerIds,
+              data.stickerById,
+            )}
+            onConfirm={handleEmojiConfirm}
+            onClose={() => setEmojiEditStickerIds(null)}
+          />
+        </Suspense>
       ) : null}
     </>
   );

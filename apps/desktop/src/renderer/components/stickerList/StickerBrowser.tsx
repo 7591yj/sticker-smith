@@ -1,4 +1,4 @@
-import type { Dispatch, MouseEvent, SetStateAction } from "react";
+import { memo, useCallback, useMemo, type Dispatch, type MouseEvent, type SetStateAction } from "react";
 import type { StickerItem } from "@sticker-smith/shared";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
@@ -21,6 +21,66 @@ const contentsGridContainerSx = {
   },
 } as const;
 
+const StickerCard = memo(function StickerCard({
+  sticker,
+  isPinned,
+  selected,
+  onStickerClick,
+  onContextMenu,
+  onEditEmoji,
+}: {
+  sticker: StickerItem;
+  isPinned: boolean;
+  selected: boolean;
+  onStickerClick: (
+    event: MouseEvent<HTMLDivElement>,
+    sticker: StickerItem,
+  ) => void;
+  onContextMenu: (event: MouseEvent, sticker: StickerItem) => void;
+  onEditEmoji: (stickerId: string) => void;
+}) {
+  const handleClick = useCallback(
+    (event: MouseEvent<HTMLDivElement>) => onStickerClick(event, sticker),
+    [onStickerClick, sticker],
+  );
+  const handleDoubleClick = useCallback(
+    () => onEditEmoji(sticker.id),
+    [onEditEmoji, sticker.id],
+  );
+  const handleContextMenu = useCallback(
+    (event: MouseEvent) => onContextMenu(event, sticker),
+    [onContextMenu, sticker],
+  );
+  const handleChipClick = useCallback(
+    (event: MouseEvent<HTMLDivElement>) => {
+      event.stopPropagation();
+      onEditEmoji(sticker.id);
+    },
+    [onEditEmoji, sticker.id],
+  );
+
+  return (
+    <BrowserGalleryCard
+      title={buildStickerTitle(sticker)}
+      label={null}
+      overlay={buildStickerOverlay(sticker)}
+      isPinned={isPinned}
+      selected={selected}
+      onClick={handleClick}
+      onDoubleClick={handleDoubleClick}
+      onContextMenu={handleContextMenu}
+      preview={
+        <FilePreview
+          absolutePath={sticker.absolutePath}
+          downloadState={sticker.downloadState}
+          relativePath={sticker.relativePath}
+        />
+      }
+      metadata={buildStickerMetadata(sticker, handleChipClick)}
+    />
+  );
+});
+
 export function StickerBrowser({
   stickers,
   iconStickerId,
@@ -41,6 +101,18 @@ export function StickerBrowser({
   onContextMenu: (event: MouseEvent, sticker: StickerItem) => void;
   setEmojiEditStickerIds: Dispatch<SetStateAction<string[] | null>>;
 }) {
+  const selectedSet = useMemo(
+    () => new Set(selectedStickerIds),
+    [selectedStickerIds],
+  );
+  const handleEditEmoji = useCallback(
+    (stickerId: string) => {
+      selectOnly(stickerId);
+      setEmojiEditStickerIds([stickerId]);
+    },
+    [selectOnly, setEmojiEditStickerIds],
+  );
+
   return (
     <Box sx={{ minHeight: 0, overflowY: "auto", p: 0.75 }}>
       {stickers.length === 0 ? (
@@ -58,31 +130,14 @@ export function StickerBrowser({
       ) : (
         <Box sx={contentsGridContainerSx}>
           {stickers.map((sticker) => (
-            <BrowserGalleryCard
+            <StickerCard
               key={sticker.id}
-              title={buildStickerTitle(sticker)}
-              label={null}
-              overlay={buildStickerOverlay(sticker)}
+              sticker={sticker}
               isPinned={sticker.id === iconStickerId}
-              selected={selectedStickerIds.includes(sticker.id)}
-              onClick={(event) => onStickerClick(event, sticker)}
-              onDoubleClick={() => {
-                selectOnly(sticker.id);
-                setEmojiEditStickerIds([sticker.id]);
-              }}
-              onContextMenu={(event) => onContextMenu(event, sticker)}
-              preview={
-                <FilePreview
-                  absolutePath={sticker.absolutePath}
-                  downloadState={sticker.downloadState}
-                  relativePath={sticker.relativePath}
-                />
-              }
-              metadata={buildStickerMetadata(sticker, (event) => {
-                event.stopPropagation();
-                selectOnly(sticker.id);
-                setEmojiEditStickerIds([sticker.id]);
-              })}
+              selected={selectedSet.has(sticker.id)}
+              onStickerClick={onStickerClick}
+              onContextMenu={onContextMenu}
+              onEditEmoji={handleEditEmoji}
             />
           ))}
         </Box>

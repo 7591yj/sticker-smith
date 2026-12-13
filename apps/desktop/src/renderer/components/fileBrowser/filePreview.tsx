@@ -74,6 +74,41 @@ function ImagePreview({ fileUrl, filename }: MediaPreviewProps) {
 }
 
 let activePreview: (() => void) | undefined;
+let sharedObserver: IntersectionObserver | null = null;
+const visibilityListeners = new WeakMap<Element, (visible: boolean) => void>();
+
+function observePreviewVisibility(
+  element: Element,
+  listener: (visible: boolean) => void,
+) {
+  if (typeof IntersectionObserver === "undefined") {
+    listener(true);
+    return () => undefined;
+  }
+  sharedObserver ??= new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        visibilityListeners.get(entry.target)?.(entry.isIntersecting);
+      }
+    },
+    { rootMargin: "160px" },
+  );
+  visibilityListeners.set(element, listener);
+  sharedObserver.observe(element);
+  return () => {
+    visibilityListeners.delete(element);
+    sharedObserver?.unobserve(element);
+  };
+}
+
+const mediaPreviewStyle = {
+  width: "100%",
+  height: "100%",
+  objectFit: "contain",
+  display: "block",
+} as const;
+
+const previewContainerStyle = { width: "100%", height: "100%" } as const;
 
 function VideoPreview({ fileUrl, filename }: MediaPreviewProps) {
   const [playing, setPlaying] = useState(false);
@@ -98,19 +133,15 @@ function VideoPreview({ fileUrl, filename }: MediaPreviewProps) {
     return () => document.removeEventListener("visibilitychange", stop);
   }, [playing, stop]);
   useEffect(() => {
-    const observer =
-      typeof IntersectionObserver === "undefined"
-        ? null
-        : new IntersectionObserver(
-            ([entry]) => {
-              setVisible(Boolean(entry?.isIntersecting));
-              if (!entry?.isIntersecting) stop();
-            },
-            { rootMargin: "160px" },
-          );
-    if (preview.current) observer?.observe(preview.current);
+    const element = preview.current;
+    const unobserve = element
+      ? observePreviewVisibility(element, (isVisible) => {
+          setVisible(isVisible);
+          if (!isVisible) stop();
+        })
+      : undefined;
     return () => {
-      observer?.disconnect();
+      unobserve?.();
       window.clearTimeout(timer.current);
       if (activePreview === stop) activePreview = undefined;
     };
@@ -123,16 +154,10 @@ function VideoPreview({ fileUrl, filename }: MediaPreviewProps) {
       }, 120);
     }
   };
-  const style = {
-    width: "100%",
-    height: "100%",
-    objectFit: "contain",
-    display: "block",
-  } as const;
   return (
     <div
       ref={preview}
-      style={{ width: "100%", height: "100%" }}
+      style={previewContainerStyle}
       tabIndex={0}
       aria-label={`Preview ${filename}`}
       onPointerEnter={play}
@@ -150,7 +175,7 @@ function VideoPreview({ fileUrl, filename }: MediaPreviewProps) {
     >
       {playing ? (
         <video
-          style={style}
+          style={mediaPreviewStyle}
           src={fileUrl}
           draggable={false}
           muted
@@ -160,11 +185,12 @@ function VideoPreview({ fileUrl, filename }: MediaPreviewProps) {
         />
       ) : (
         <img
-          style={style}
+          style={mediaPreviewStyle}
           src={visible ? `${fileUrl}&poster` : undefined}
           alt={filename}
           draggable={false}
           loading="lazy"
+          decoding="async"
         />
       )}
     </div>
