@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center">
-   Video-sticker fiirst Telegram Sticker management
+   Create, review and update Telegram video stickers
 </p>
 
 <p align="center">
@@ -14,6 +14,43 @@
 
 Sticker Smith is an Electron desktop app for building Telegram sticker packs
 from local image and video assets and converting them to WebM.
+
+## Working with packs
+
+1. Use **New pack** to choose files, import a folder or start with an empty pack. For an existing Telegram video pack, connect your account and import your packs. The sidebar groups linked packs under **Telegram** and unpublished packs under **Local drafts**. Star a pack to keep it at the top of its group. The app remembers stars and the last open pack on this computer.
+2. Press Command or Ctrl + K to find a pack by name or paste its Telegram link. Press Enter to open the first match. Select a sticker in the grid to preview its loop in the inspector. The background swatches help check transparency. Use **Trim video** to preview and apply a 0.1–3 second loop from the original. Shift-click selects a range. Use Ctrl or Command to pick individual stickers. Arrow keys move the selection and Shift extends it.
+3. Click **+ Emoji** or replace emoji for a selection. Select **Incomplete** to find missing tags or media. Clear filters and use **Pack order** to drag stickers or move them with Alt and the arrow keys. **Undo** covers up to 20 edits per pack in this session, including emoji changes, reordering, deletion, pack renames and title changes. Background sticker conversion preserves history. Importing more files, changing a cover or synchronizing a pack can clear it. Removed media can still occupy disk space.
+4. **Export WebM** saves validated copies offline. Folder and numbering preferences belong to this project. **Open on phone** displays a QR code for the published version. Neither action sends draft changes to Telegram.
+5. **Review for Telegram** lets you set a separate Telegram title and choose the initial link. After publishing, **Review update** compares the local project, last verified version and live Telegram pack. Resolve phone edits individually and apply your choices to the draft. Check the result before choosing **Update this link**. The receipt shows the verified link. A later review checks for changes again.
+
+### Reviewing and recovering uploads
+
+The first publish review shows file sizes and emoji. Click the emoji next to a sticker to edit it before sending. **Show first affected sticker** opens the grid on a problem, and the **Too large** filter finds other files over their limit.
+
+If an upload stops, open **Resume upload** on the original pack. Sign in with the same account. Sticker Smith checks what reached Telegram before retrying. For an interrupted first publish, **Check and unlock draft** returns to editing only if Telegram confirms that the link is unused. If the link already exists, resume the original upload to finish verification.
+
+For updates, resolve any phone conflicts in the draft first. **Send on update** marks changes that need no further choice. Review the resulting draft before sending it to the existing link.
+
+See the [creator validation protocol](docs/creator-validation.md) for the second-revision and recovery exercises.
+
+### Keyboard shortcuts
+
+Use Command on macOS or Ctrl on Windows and Linux. Press **Command/Ctrl + K** to search available actions and packs locally. Type a pack name or paste a Telegram link, then use the arrow keys and Enter. Press the shortcut again or Escape to close the palette.
+
+| With Command or Ctrl | Action |
+| --- | --- |
+| B / I | Toggle the sidebar / inspector |
+| Shift + F / F | Find a pack / find a sticker |
+| N / O | Create a pack / add files to the active pack |
+| A / E | Select all visible stickers / edit the selection’s emoji |
+| Shift + E | Export WebM |
+| Z / Shift + Z | Undo / redo a pack edit |
+
+Press **?** outside text fields or open **Help → Keyboard shortcuts** for the full guide. In the grid, **E** edits emoji, **I** toggles the inspector and **/** focuses sticker search. Press Enter in search to select the first match.
+
+Tab enters the grid once. Use arrows to move, Shift with arrows to extend the selection, and Enter to inspect. Alt with arrows reorders stickers in the unfiltered **Pack order** view. Escape clears the selection. Delete or Backspace asks for confirmation before removing stickers.
+
+While typing, undo and redo apply to the text field. A new pack edit clears redo history.
 
 ## Workspace
 
@@ -293,13 +330,20 @@ when Codex starts. Run `codex mcp remove sticker_smith` to unregister it.
 - Deleted projects move to `trash/` in the library root. With the app closed,
   move a project folder back into `packs/` to restore it. Keep only one active
   copy per pack ID. Trash and archived drafts use disk space until removed.
-- Sync skips unpublished edits. Signing out archives mirrors in
-  `telegram/drafts/<user-id>/`. Sync after signing back into that account
-  restores them. If the app cannot identify the user, check `trash/`.
-- If an upload stops after creation, retry with the same pack, title, short
-  name and media. Keep the hidden `.publish-*.json` receipt with the pack.
-  When creation is unconfirmed or the remote pack has changed, check the
-  Telegram set before trying again. There is no automatic conflict merge.
+- Sync flags differences without replacing video projects. Signing out archives
+  imported Telegram projects in `telegram/drafts/<user-id>/`. Signing back in and
+  syncing restores them. Locally created projects remain on this computer.
+  Earlier releases may have created both a draft and a separate linked copy.
+  Open the linked row for updates. Projects are never merged by name.
+- If publishing stops, reopen the project marked **Resume upload**. Keep the original
+  account, title, short name, files and hidden `.publish-*.json` receipt.
+  Sticker Smith checks the existing set before retrying. If the pack changed
+  before the first verification and its contents cannot be confirmed, check
+  the link in Telegram before proceeding. After a cover interruption, use
+  **Review update** on the linked pack.
+- New fields are optional on existing version 4 manifests. Older builds with
+  strict readers may reject a project once the new fields have been saved.
+  Keep a backup before switching builds.
 - Imports keep originals and derived WebM files separately. **Repair media**
   retries failed conversions and saves the available bytes before fixing a
   mislabeled early-v4 file. Reimport an original if the managed file is gone.

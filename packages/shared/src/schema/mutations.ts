@@ -180,5 +180,6 @@ export const telegramTitleSchema = packRevisionSchema.extend({
   title: z.string().trim().min(1).max(64).nullable(),
 });
 export const updateTelegramPackSchema = z.object({
+  review: reviewReferenceSchema,
   packId: packIdSchema,
 });

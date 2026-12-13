@@ -1,3 +1,4 @@
+import { useMediaQuery } from "@mui/material";
 import {
   useCallback,
   useEffect,
@@ -7,26 +8,19 @@ import {
 } from "react";
 import type { StickerPack } from "@sticker-smith/shared";
 import { appTokens } from "../../../theme/appTokens";
-import { emptyTelegramStateLabel, getSidebarLabels } from "./sidebarActionLabels";
-import { getSidebarPackGroups, getVisiblePacks } from "./sidebarPackGroups";
-import type {
-  PackContextMenuState,
-  SidebarPackFilter,
-  SidebarProps,
-} from "./types";
+
+import { getLibraryPackGroups, filterPacks } from "./libraryPackGroups";
+import type { PackContextMenuState, LibraryProps } from "./types";
 
 function usePackContextHandlers({
   contextMenu,
   refreshPacks,
-  selectedPackId,
-  setSelectedPackId,
   setContextMenu,
   setRenamePack,
 }: {
   contextMenu: PackContextMenuState;
   refreshPacks: () => Promise<StickerPack[]>;
-  selectedPackId: string | null;
-  setSelectedPackId: (id: string | null) => void;
+
   setContextMenu: (menu: PackContextMenuState) => void;
   setRenamePack: (pack: StickerPack | null) => void;
 }) {
@@ -59,10 +53,9 @@ function usePackContextHandlers({
     async () =>
       runContextPackAction(async (pack) => {
         await window.stickerSmith.packs.delete({ packId: pack.id });
-        const next = await refreshPacks();
-        if (selectedPackId === pack.id) setSelectedPackId(next[0]?.id ?? null);
+        await refreshPacks();
       }),
-    [refreshPacks, runContextPackAction, selectedPackId, setSelectedPackId],
+    [refreshPacks, runContextPackAction],
   );
   const handleOpenStickers = useCallback(
     async () =>
@@ -89,16 +82,17 @@ function usePackContextHandlers({
   };
 }
 
-export function useSidebarModel({
+export function useLibraryModel({
   packs,
   telegramState,
   telegramSyncInProgress,
-  telegramSyncRecommended,
+
   selectedPackId,
+  refreshDetails,
   refreshPacks,
   setSelectedPackId,
-}: SidebarProps) {
-  const groups = getSidebarPackGroups(packs);
+}: LibraryProps) {
+  const groups = getLibraryPackGroups(packs);
   const { localPacks, telegramPacks, unsupportedTelegramPacks } = groups;
   const telegramSyncBusy =
     telegramSyncInProgress ||
@@ -109,79 +103,128 @@ export function useSidebarModel({
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [renamePack, setRenamePack] = useState<StickerPack | null>(null);
   const [telegramDialogOpen, setTelegramDialogOpen] = useState(false);
-  const [activePackFilter, setActivePackFilter] =
-    useState<SidebarPackFilter>("telegram");
-  const selectedSource = packs.find(
-    (pack) => pack.id === selectedPackId,
-  )?.source;
+  const [query, setQuery] = useState("");
+  const [stars, setStars] = useState(() => {
+    try {
+      const saved: unknown = JSON.parse(
+        localStorage.getItem("starredPacks") ?? "[]",
+      );
+      if (Array.isArray(saved))
+        return new Set(
+          saved.filter((id): id is string => typeof id === "string"),
+        );
+    } catch {
+      // The library also works without browser storage.
+    }
+    return new Set<string>();
+  });
+  function toggleStar(id: string) {
+    const next = new Set(stars);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setStars(next);
+    try {
+      localStorage.setItem("starredPacks", JSON.stringify([...next]));
+    } catch {
+      // Keep the current session's stars if storage is unavailable.
+    }
+  }
+  const [creating, setCreating] = useState(false);
+  const compact = useMediaQuery("(max-width: 940px)");
+  const [sidebarRequested, setSidebarRequested] = useState(true);
+  const [inspectorPack, setInspectorPack] = useState<string | null>(null);
+  const inspecting =
+    compact && !!selectedPackId && inspectorPack === selectedPackId;
+  const sidebarVisible = sidebarRequested && !inspecting;
+  function setSidebarVisible(visible: boolean) {
+    setSidebarRequested(visible);
+    if (visible) setInspectorPack(null);
+  }
+  const search = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (selectedSource) setActivePackFilter(selectedSource);
-  }, [selectedSource, selectedPackId]);
+    if (!selectedPackId) setSidebarVisible(true);
+  }, [selectedPackId]);
   const [showUnsupportedTelegram, setShowUnsupportedTelegram] = useState(false);
   const [telegramMenuAnchor, setTelegramMenuAnchor] =
     useState<HTMLElement | null>(null);
-  const labels = getSidebarLabels({
-    telegramPacks,
-    telegramSyncBusy,
-    telegramSyncRecommended,
-    telegramState,
-  });
-  const visiblePacks = getVisiblePacks({
-    activePackFilter,
-    localPacks,
-    telegramPacks,
-    unsupportedTelegramPacks,
-    showUnsupportedTelegram,
-  });
-  const emptyState =
-    activePackFilter === "local"
-      ? appTokens.copy.emptyStates.noLocalPacks
-      : emptyTelegramStateLabel({ telegramSyncBusy });
+  const local = filterPacks(localPacks, query, stars);
+  const linked = filterPacks(
+    showUnsupportedTelegram
+      ? [...telegramPacks, ...unsupportedTelegramPacks]
+      : telegramPacks,
+    query,
+    stars,
+  );
   const contextHandlers = usePackContextHandlers({
     contextMenu,
     refreshPacks,
-    selectedPackId,
     setContextMenu,
     setRenamePack,
-    setSelectedPackId,
   });
   const handleCreate = async (name: string) => {
     const pack = await window.stickerSmith.packs.create({ name });
     await refreshPacks();
+    setQuery("");
     setSelectedPackId(pack.id);
     setCreateDialogOpen(false);
   };
   const currentSelection = useRef(selectedPackId);
   currentSelection.current = selectedPackId;
-  const handleImportDir = async () => {
+  const importProject = async (folder: boolean) => {
     const before = selectedPackId;
-    const result = await window.stickerSmith.packs.createFromDirectory();
+    const result = await (folder
+      ? window.stickerSmith.packs.createFromDirectory()
+      : window.stickerSmith.packs.createFromFiles());
     if (result) {
       await refreshPacks();
-      if (currentSelection.current === before)
+      if (currentSelection.current === before) {
+        setQuery("");
         setSelectedPackId(result.pack.id);
+      }
     }
   };
   const handleRenameConfirm = async (name: string) => {
     if (!renamePack) return;
     await window.stickerSmith.packs.rename({ packId: renamePack.id, name });
     await refreshPacks();
+    if (selectedPackId === renamePack.id) await refreshDetails(renamePack.id);
     setRenamePack(null);
   };
 
   return {
+    query,
+    setQuery,
     ...groups,
-    ...labels,
+    local,
+    linked,
+    stars,
+    toggleStar,
+    creating,
+    setCreating,
+    compactInspector: compact
+      ? {
+          open: inspecting,
+          onChange: (open: boolean) =>
+            setInspectorPack(open ? selectedPackId : null),
+        }
+      : undefined,
+    sidebarVisible,
+    setSidebarVisible,
+    search,
+    telegramManageLabel: telegramReady
+      ? appTokens.copy.actions.manageTelegram
+      : appTokens.copy.actions.connectTelegram,
     ...contextHandlers,
-    activePackFilter,
+
     contextMenu,
     createDialogOpen,
-    emptyState,
+
     handleCreate,
-    handleImportDir,
+    handleImportDir: () => importProject(true),
+    handleImportFiles: () => importProject(false),
     handleRenameConfirm,
     renamePack,
-    setActivePackFilter,
+
     setCreateDialogOpen,
     setRenamePack,
     setShowUnsupportedTelegram,
@@ -192,8 +235,7 @@ export function useSidebarModel({
     telegramMenuAnchor,
     telegramReady,
     telegramSyncBusy,
-    visiblePacks,
   };
 }
 
-export type SidebarModel = ReturnType<typeof useSidebarModel>;
+export type LibraryModel = ReturnType<typeof useLibraryModel>;

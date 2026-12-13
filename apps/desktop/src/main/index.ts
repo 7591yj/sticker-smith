@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { getPoster } from "./services/converter/posters";
 import { acceptRelay, createRelay } from "./mcp/relay";
+import { installApplicationMenu } from "./applicationMenu";
 import { PREVIEW_MIME_TYPES, PREVIEW_PROTOCOL } from "./config/constants";
 import { env } from "./config/env";
 import { configureTestKeychain } from "./config/testKeychain";
@@ -257,7 +258,7 @@ function getWindowTitleBarOptions(): Pick<
     titleBarStyle: "hidden",
     titleBarOverlay: {
       color: windowConfig.backgroundColor,
-      symbolColor: "#e4e4e7",
+      symbolColor: "#e9ebef",
       height: 48,
     },
   };
@@ -310,6 +311,7 @@ if (app.requestSingleInstanceLock(relay?.data)) {
     const { registerIpc } = await import("./ipc");
     registerPreviewProtocol();
     const host = registerIpc();
+    installApplicationMenu();
     if (useMcp) host.stdio(() => app.quit());
     app.once("before-quit", host.close);
     createWindow();

@@ -1,14 +1,15 @@
 import type { MouseEvent } from "react";
 import type { StickerPack, TelegramState } from "@sticker-smith/shared";
 
-export interface SidebarProps {
+export interface LibraryProps {
   packs: StickerPack[];
   telegramState: TelegramState | null;
   telegramSyncInProgress: boolean;
   telegramSyncRecommended: boolean;
   selectedPackId: string | null;
-  width: number;
-  onSelect: (id: string) => void;
+  refreshDetails: (id: string) => Promise<unknown>;
+  onReviewPack: (id: string) => void;
+
   onSubmitTelegramTdlibParameters: (input: {
     apiId: string;
     apiHash: string;
@@ -24,8 +25,6 @@ export interface SidebarProps {
   refreshPacks: () => Promise<StickerPack[]>;
   setSelectedPackId: (id: string | null) => void;
 }
-
-export type SidebarPackFilter = "local" | "telegram";
 
 export type PackContextMenuState = {
   mouseX: number;

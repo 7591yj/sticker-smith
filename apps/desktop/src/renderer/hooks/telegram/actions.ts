@@ -1,5 +1,10 @@
 import { useCallback } from "react";
-import type { StickerPack, StickerPackDetails } from "@sticker-smith/shared";
+import type {
+  StickerPack,
+  StickerPackDetails,
+  PublishLocalPackInput,
+  UpdateTelegramPackInput,
+} from "@sticker-smith/shared";
 import type { TelegramActionRunner, TelegramDispatch } from "./types";
 
 export function useTelegramActionRunner(
@@ -135,7 +140,7 @@ export function useTelegramPackActions({
   return {
     syncTelegramPacks,
     publishLocalPack: useCallback(
-      async (input: { packId: string; title: string; shortName: string }) => {
+      async (input: PublishLocalPackInput) => {
         try {
           await window.stickerSmith.telegram.publishLocalPack(input);
           await refreshPacks();
@@ -150,7 +155,7 @@ export function useTelegramPackActions({
       [refreshPacks, showTelegramError],
     ),
     updateTelegramPack: useCallback(
-      async (input: { packId: string }) => {
+      async (input: UpdateTelegramPackInput) => {
         try {
           await window.stickerSmith.telegram.updateTelegramPack(input);
           await Promise.all([refreshPacks(), refreshDetails(input.packId)]);

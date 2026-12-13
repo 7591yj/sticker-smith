@@ -9,6 +9,7 @@ import type {
   ExportProfile,
   Trim,
   PackRevisionInput,
+  TelegramTitleInput,
   StickerPack,
   StickerPackDetails,
   StickerPackRecord,
@@ -106,15 +107,19 @@ export class LibraryService {
       rootPath: string,
       changes: OutputChange[],
     ) => Promise<void> | void,
-    historyAction?: Edit | UpdateSnapshot,
+    historyAction?: Edit | UpdateSnapshot | "publication",
     guard?: DraftGuard,
   ) {
     return this.repo.withPackMutationLock(packId, async () => {
       const { record, rootPath } = await this.repo.readPackRecordById(packId);
       const revision = record.updatedAt;
       guard?.(revision);
+      if (record.publication && historyAction !== "publication")
+        throw Error(
+          "Resume the interrupted upload or unlock the draft before editing.",
+        );
       const previous =
-        typeof historyAction === "string"
+        typeof historyAction === "string" && historyAction !== "publication"
           ? { edit: historyAction, record: structuredClone(record) }
           : null;
       const changes: OutputChange[] = [];
@@ -181,6 +186,24 @@ export class LibraryService {
     });
   }
 
+  noteTelegramChanges(packId: string, revision: string, changed: boolean) {
+    return this.repo.withPackMutationLock(packId, async () => {
+      const { record, rootPath } = await this.repo.readPackRecordById(packId);
+      if (!record.telegram || record.updatedAt !== revision) return;
+      record.telegram.remoteChanged = changed;
+      if (record.telegram.syncState === "syncing")
+        record.telegram.syncState = record.telegram.dirty ? "stale" : "idle";
+      await this.repo.writePackRecord(rootPath, record);
+      const history = this.history.get(packId);
+      if (history?.revision === revision) {
+        history.revision = record.updatedAt;
+        for (const entry of [...history.undo, ...history.redo])
+          if (entry.record.telegram)
+            entry.record.telegram.remoteChanged = changed;
+      }
+    });
+  }
+
   saveExportProfile(packId: string, profile: ExportProfile) {
     return this.mutatePackRecord(
       packId,
@@ -190,6 +213,69 @@ export class LibraryService {
       (snapshot) => {
         snapshot.exportProfile = profile;
       },
+    );
+  }
+
+  setTelegramTitle({ packId, revision, title }: TelegramTitleInput) {
+    return this.mutatePackRecord(
+      packId,
+      (record) => {
+        if (record.updatedAt !== revision)
+          throw Error("Project changed. Review it again.");
+        record.telegramTitle = title ?? undefined;
+        if (record.telegram) {
+          record.telegram.baselineTitle ??= record.telegram.title;
+          record.telegram.title = title ?? record.name;
+          markTelegramMirrorStale(record);
+        }
+      },
+      "title change",
+    );
+  }
+
+  savePublication(
+    details: StickerPackDetails,
+    publication: StickerPackRecord["publication"],
+  ) {
+    return this.mutatePackRecord(
+      details.pack.id,
+      (record) => {
+        if (record.updatedAt !== details.pack.updatedAt)
+          throw Error("Project changed. Review it again.");
+        record.publication = publication;
+        if (publication) record.telegramShortName = publication.shortName;
+      },
+      "publication",
+    );
+  }
+
+  // Commit a main-process review plan only if the source still matches the review.
+  saveReviewedProject(
+    details: StickerPackDetails,
+    downloads = new Map<string, string>(),
+  ) {
+    return this.mutatePackRecord(
+      details.pack.id,
+      (record, rootPath, changes) => {
+        const { pack } = details;
+        if (record.updatedAt !== pack.updatedAt)
+          throw Error("Project changed. Your edits were kept. Review again.");
+        record.telegram = pack.telegram;
+        record.telegramTitle = pack.telegramTitle;
+        record.publication = undefined;
+        record.telegramShortName = pack.telegram?.shortName;
+        record.iconStickerId = pack.iconStickerId;
+        record.stickers = details.stickers.map(({ absolutePath, ...item }) => {
+          const source = downloads.get(item.id);
+          if (source)
+            changes.push({
+              source,
+              target: path.join(rootPath, "webm", item.relativePath),
+            });
+          return item;
+        });
+      },
+      "publication",
     );
   }
 

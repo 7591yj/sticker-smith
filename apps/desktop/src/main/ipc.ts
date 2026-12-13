@@ -11,6 +11,9 @@ import {
   approvalSchema,
   applySelectionSchema,
   convertSchema,
+  packRevisionSchema,
+  telegramTitleSchema,
+  resolveReviewSchema,
   createPackSchema,
   deleteStickerSchema,
   deleteManyStickersSchema,
@@ -224,6 +227,7 @@ async function exportStickerFolder(event: IpcMainInvokeEvent, input: unknown) {
 
   return shellService.exportStickerFolder({
     packId: payload.packId,
+    ...(payload.profile && { profile: payload.profile }),
     destinationRoot,
   });
 }
@@ -270,10 +274,19 @@ function registerTelegramIpc(session: ReturnType<typeof createReviewHost>) {
       downloadTelegramPackMediaSchema.parse(input),
     ),
   );
+  safeHandle("telegram.unlockUnsentDraft", (_event, input: unknown) =>
+    telegramService.unlockUnsentDraft(packRevisionSchema.parse(input)),
+  );
   safeHandle("telegram.publishLocalPack", async (_event, input: unknown) =>
     telegramService.publishLocalPack(
       manual(publishLocalPackSchema.parse(input)),
     ),
+  );
+  safeHandle("telegram.review", (_event, input: unknown) =>
+    telegramService.review(listStickersSchema.parse(input).packId),
+  );
+  safeHandle("telegram.resolveReview", (_event, input: unknown) =>
+    telegramService.resolveReview(resolveReviewSchema.parse(input)),
   );
   safeHandle("telegram.updateTelegramPack", async (_event, input: unknown) =>
     telegramService.updateTelegramPack(
@@ -312,6 +325,15 @@ function registerPackIpc() {
   );
   safeHandle("packs.delete", async (_event, input: unknown) =>
     libraryService.deletePack(deletePackSchema.parse(input)),
+  );
+  safeHandle("packs.redo", (_event, input: unknown) =>
+    libraryService.redo(packRevisionSchema.parse(input)),
+  );
+  safeHandle("packs.undo", (_event, input: unknown) =>
+    libraryService.undo(packRevisionSchema.parse(input)),
+  );
+  safeHandle("packs.setTelegramTitle", (_event, input: unknown) =>
+    libraryService.setTelegramTitle(telegramTitleSchema.parse(input)),
   );
   safeHandle("packs.setTelegramShortName", async (_event, input: unknown) =>
     libraryService.setPackTelegramShortName(

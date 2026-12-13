@@ -11,10 +11,19 @@ import {
   renderApp,
 } from "./helpers";
 
-async function renderWithTelegramPacks(initialPacks = [
-  createPack({ id: "local-pack", name: "Local Pack", slug: "local-pack", rootPath: "/tmp/local-pack" }),
-  createTelegramPack({ telegram: createTelegramMetadata({ syncState: "idle" }) }),
-]) {
+async function renderWithTelegramPacks(
+  initialPacks = [
+    createPack({
+      id: "local-pack",
+      name: "Local Pack",
+      slug: "local-pack",
+      rootPath: "/tmp/local-pack",
+    }),
+    createTelegramPack({
+      telegram: createTelegramMetadata({ syncState: "idle" }),
+    }),
+  ],
+) {
   let listener: ((event: TelegramEvent) => void) | null = null;
   const syncOwnedPacks = vi.fn(async () => undefined);
   let packs = initialPacks;
@@ -31,10 +40,11 @@ async function renderWithTelegramPacks(initialPacks = [
 
   return {
     ...(await renderApp()),
-    emit: async (event: TelegramEvent) => act(async () => {
-      listener?.(event);
-      await Promise.resolve();
-    }),
+    emit: async (event: TelegramEvent) =>
+      act(async () => {
+        listener?.(event);
+        await Promise.resolve();
+      }),
     setPacks: (nextPacks: typeof packs) => {
       packs = nextPacks;
     },
@@ -56,19 +66,27 @@ describe("app telegram pack refresh", () => {
     vi.restoreAllMocks();
   });
 
-
-  it("refreshes the sidebar packs after telegram logout state changes", async () => {
+  it("refreshes the project library after telegram logout state changes", async () => {
     const { root, emit, setPacks } = await renderWithTelegramPacks();
 
     expect(document.body.textContent).toContain("Local Pack");
     await act(async () => {
       document
-        .querySelector<HTMLButtonElement>('button[aria-label="Telegram"]')
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Local drafts"] .disclosure',
+        )
         ?.click();
     });
     expect(document.body.textContent).toContain("Telegram Pack");
 
-    setPacks([createPack({ id: "local-pack", name: "Local Pack", slug: "local-pack", rootPath: "/tmp/local-pack" })]);
+    setPacks([
+      createPack({
+        id: "local-pack",
+        name: "Local Pack",
+        slug: "local-pack",
+        rootPath: "/tmp/local-pack",
+      }),
+    ]);
 
     await emit({
       type: "auth_state_changed",
@@ -163,13 +181,17 @@ describe("app telegram pack refresh", () => {
 
   it("refreshes telegram mirror state when pack sync starts", async () => {
     const { root, emit, setPacks } = await renderWithTelegramPacks([
-      createTelegramPack({ telegram: createTelegramMetadata({ syncState: "idle" }) }),
+      createTelegramPack({
+        telegram: createTelegramMetadata({ syncState: "idle" }),
+      }),
     ]);
 
     expect(document.body.textContent).toContain("Up to date");
 
     setPacks([
-      createTelegramPack({ telegram: createTelegramMetadata({ syncState: "syncing" }) }),
+      createTelegramPack({
+        telegram: createTelegramMetadata({ syncState: "syncing" }),
+      }),
     ]);
 
     await emit({
@@ -187,11 +209,26 @@ describe("app telegram pack refresh", () => {
 
   it("shows uploading and updating action labels from telegram events", async () => {
     const { root, emit } = await renderWithTelegramPacks([
-      createPack({ id: "local-pack", name: "Local Pack", slug: "local-pack", rootPath: "/tmp/local-pack" }),
-      createTelegramPack({ telegram: createTelegramMetadata({ syncState: "stale" }) }),
+      createPack({
+        id: "local-pack",
+        name: "Local Pack",
+        slug: "local-pack",
+        rootPath: "/tmp/local-pack",
+      }),
+      createTelegramPack({
+        telegram: createTelegramMetadata({ syncState: "stale" }),
+      }),
     ]);
 
-    expect(document.body.textContent).toContain("Upload");
+    expect(document.body.textContent).not.toContain("Review for Telegram");
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Local drafts"] .project-link',
+        )
+        ?.click(),
+    );
+    expect(document.body.textContent).toContain("Review for Telegram");
 
     await emit({
       type: "publish_started",
@@ -207,7 +244,7 @@ describe("app telegram pack refresh", () => {
       stickerSetId: "100",
     });
 
-    expect(document.body.textContent).toContain("Update");
+    expect(document.body.textContent).toContain("Review update");
 
     await emit({
       type: "update_started",

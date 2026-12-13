@@ -13,9 +13,9 @@ import {
   browserMenuPaperSx,
   browserMenuTitleSx,
 } from "../browserStyles";
-import { statusLabelForTelegram } from "./sidebarTelegramStatus";
-import type { PackContextMenuState, SidebarProps } from "./types";
-import type { SidebarModel } from "./useSidebarModel";
+import { statusLabelForTelegram } from "./libraryTelegramStatus";
+import type { PackContextMenuState, LibraryProps } from "./types";
+import type { LibraryModel } from "./useLibraryModel";
 
 function PackContextMenu({
   contextMenu,
@@ -50,7 +50,14 @@ function PackContextMenu({
         </MenuItem>
       )}
       <Divider />
-      <MenuItem onClick={onRename} dense>
+      <MenuItem
+        disabled={
+          !!contextMenu?.pack.publication ||
+          contextMenu?.pack.telegram?.syncState === "unsupported"
+        }
+        onClick={onRename}
+        dense
+      >
         <EditIcon sx={browserMenuIconSx} />
         {appTokens.copy.actions.rename}
       </MenuItem>
@@ -58,11 +65,22 @@ function PackContextMenu({
         <FolderOpenIcon sx={browserMenuIconSx} />
         {appTokens.copy.actions.openFolder}
       </MenuItem>
-      <MenuItem onClick={onExportStickers} dense>
+      <MenuItem
+        disabled={contextMenu?.pack.telegram?.syncState === "unsupported"}
+        onClick={onExportStickers}
+        dense
+      >
         <IosShareIcon sx={browserMenuIconSx} />
         {appTokens.copy.actions.export}
       </MenuItem>
-      <MenuItem onClick={onDelete} dense sx={{ color: "error.light" }}>
+      <MenuItem
+        disabled={
+          !!contextMenu?.pack.publication || !!contextMenu?.pack.telegram
+        }
+        onClick={onDelete}
+        dense
+        sx={{ color: "error.light" }}
+      >
         <DeleteIcon sx={browserMenuIconSx} />
         {appTokens.copy.actions.delete}
       </MenuItem>
@@ -142,12 +160,12 @@ function TelegramAccountMenu({
   );
 }
 
-export function SidebarMenus({
+export function LibraryMenus({
   model,
   props,
 }: {
-  model: SidebarModel;
-  props: SidebarProps;
+  model: LibraryModel;
+  props: LibraryProps;
 }) {
   return (
     <>

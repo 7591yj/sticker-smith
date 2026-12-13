@@ -255,6 +255,9 @@ describe("desktop app state", () => {
     });
 
     const { root } = await renderApp(flushEffects);
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>(".project-link")?.click(),
+    );
 
     await act(async () => {
       conversionListener?.({

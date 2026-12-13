@@ -1,57 +1,39 @@
 import { useState } from "react";
-import { EmptyPackPanel, PackPanelLoaded } from "./packPanel/PackPanelLoaded";
+import { SidebarControls } from "./packPanel/PackPanelHeader";
+import { PackPanelLoaded } from "./packPanel/PackPanelLoaded";
+
 import type { PackPanelProps } from "./packPanel/types";
 import { usePackPanelActions } from "./packPanel/usePackPanelActions";
 
-export function PackPanel({
-  details,
-  converting,
-  telegramConnected,
-  telegramPublishing,
-  telegramUpdating,
-  setDetails,
-  refreshDetails,
-  refreshPacks,
-  setSelectedPackId,
-  onPublishLocalPack,
-  onDownloadTelegramPackMedia,
-  onUpdateTelegramPack,
-}: PackPanelProps) {
+export function PackPanel(props: PackPanelProps) {
   const [renaming, setRenaming] = useState(false);
-  const [publishDialogOpen, setPublishDialogOpen] = useState(false);
-  const [publishSubmitting, setPublishSubmitting] = useState(false);
-  const packId = details?.pack.id ?? null;
+  const { details } = props;
   const actions = usePackPanelActions({
-    details,
-    packId,
-    setDetails,
-    refreshDetails,
-    refreshPacks,
-    setSelectedPackId,
+    ...props,
+    packId: details?.pack.id ?? null,
     setRenaming,
   });
-
-  if (!details) return <EmptyPackPanel />;
-
+  if (!details)
+    return (
+      <>
+        {props.onShowSidebar && (
+          <header className="topbar">
+            <SidebarControls onShow={props.onShowSidebar} />
+          </header>
+        )}
+        <div className="loading" role="status">
+          Opening pack…
+        </div>
+      </>
+    );
   return (
     <PackPanelLoaded
+      key={details.pack.id}
+      {...props}
       details={details}
       actions={actions}
-      converting={converting}
-      telegramConnected={telegramConnected}
-      telegramPublishing={telegramPublishing}
-      telegramUpdating={telegramUpdating}
-      refreshDetails={refreshDetails}
-      refreshPacks={refreshPacks}
-      onPublishLocalPack={onPublishLocalPack}
-      onDownloadTelegramPackMedia={onDownloadTelegramPackMedia}
-      onUpdateTelegramPack={onUpdateTelegramPack}
       renaming={renaming}
       setRenaming={setRenaming}
-      publishDialogOpen={publishDialogOpen}
-      setPublishDialogOpen={setPublishDialogOpen}
-      publishSubmitting={publishSubmitting}
-      setPublishSubmitting={setPublishSubmitting}
     />
   );
 }

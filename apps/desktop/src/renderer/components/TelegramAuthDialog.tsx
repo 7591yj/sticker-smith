@@ -58,10 +58,10 @@ type SubmitReadyState = TelegramState & { authStep: SubmittableAuthStep };
 
 function titleForState(state: TelegramState | null) {
   switch (state?.authStep) {
-    case "wait_tdlib_parameters": return "TDLib Parameters";
-    case "wait_phone_number": return "Telegram Phone";
-    case "wait_code": return "Telegram Code";
-    case "wait_password": return "Telegram Password";
+    case "wait_tdlib_parameters": return "Connect Telegram";
+    case "wait_phone_number": return "Enter your phone number";
+    case "wait_code": return "Enter your Telegram code";
+    case "wait_password": return "Enter your Telegram password";
     case "ready": return "Telegram Connected";
     default: return appTokens.copy.dialogs.telegramSetup;
   }

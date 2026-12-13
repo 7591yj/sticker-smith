@@ -7,9 +7,9 @@ export function useEmojiPickerStyle() {
   const theme = useTheme();
 
   return useMemo(() => {
-    const dialogBackground = "#38383D";
-    const dialogInputBackground = "#303035";
-    const dialogBorder = alpha(theme.palette.common.white, 0.12);
+    const dialogBackground = "var(--chrome)";
+    const dialogInputBackground = "var(--well)";
+    const dialogBorder = theme.palette.divider;
 
     return {
       "--epr-bg-color": dialogBackground,
@@ -24,7 +24,7 @@ export function useEmojiPickerStyle() {
       "--epr-search-input-placeholder-color": theme.palette.text.secondary,
       "--epr-search-border-color": dialogBorder,
       "--epr-search-border-color-active": theme.palette.primary.main,
-      "--epr-category-label-bg-color": alpha(dialogBackground, 0.94),
+      "--epr-category-label-bg-color": dialogBackground,
       "--epr-category-label-text-color": theme.palette.text.secondary,
       "--epr-category-icon-active-color": theme.palette.primary.main,
       "--epr-horizontal-padding": "0px",
@@ -37,10 +37,10 @@ export function useEmojiPickerStyle() {
       "--epr-search-bar-inner-padding": "8px",
       "--epr-search-input-height": "34px",
       "--epr-category-label-height": "28px",
-      "--epr-category-navigation-button-size": "26px",
+      "--epr-category-navigation-button-size": "23px",
       "--epr-preview-text-size": appTokens.typography.fontSizes.caption,
-      "--epr-emoji-size": "24px",
-      "--epr-emoji-padding": "4px",
+      "--epr-emoji-size": "23px",
+      "--epr-emoji-padding": "5px",
       fontFamily: theme.typography.fontFamily,
       fontSize: appTokens.typography.fontSizes.caption,
       border: 0,

@@ -17,7 +17,7 @@ import { appTokens } from "../../../theme/appTokens";
 
 export function PackHeaderOverflowMenu({
   pack,
-  stickerCount,
+  canExport,
   onRename,
   onDelete,
   onOpenStickers,
@@ -25,7 +25,7 @@ export function PackHeaderOverflowMenu({
   onExportStickers,
 }: {
   pack: StickerPack;
-  stickerCount: number;
+  canExport: boolean;
   onRename: () => void;
   onDelete: () => void;
   onOpenStickers: () => void;
@@ -33,10 +33,9 @@ export function PackHeaderOverflowMenu({
   onExportStickers: () => void;
 }) {
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
-  const deleteTooltip =
-    pack.source === "local"
-      ? appTokens.copy.tooltips.deletePack
-      : appTokens.copy.tooltips.deleteTelegramPack;
+  const deleteTooltip = !pack.telegram
+    ? appTokens.copy.tooltips.deletePack
+    : appTokens.copy.tooltips.deleteTelegramPack;
   const handleOpen = (event: MouseEvent<HTMLButtonElement>) =>
     setAnchorEl(event.currentTarget);
   const handleClose = () => setAnchorEl(null);
@@ -47,21 +46,24 @@ export function PackHeaderOverflowMenu({
 
   return (
     <>
-      <Tooltip title="Pack options">
-        <IconButton
-          size="small"
-          aria-label="Pack options"
-          aria-haspopup="menu"
-          aria-expanded={anchorEl ? "true" : undefined}
-          onClick={handleOpen}
-          sx={{
-            color: "text.secondary",
-            opacity: 0.72,
-            "&:hover": { opacity: 1, bgcolor: "action.hover" },
-          }}
-        >
-          <MoreVertIcon sx={{ fontSize: appTokens.sizes.icon.panelAction }} />
-        </IconButton>
+      <Tooltip classes={{ popper: "workspace-hint" }} title="Pack options">
+        <span style={{ display: "flex" }}>
+          <IconButton
+            size="small"
+            aria-label="Pack options"
+            aria-haspopup="menu"
+            aria-expanded={anchorEl ? "true" : undefined}
+            disabled={!!pack.publication}
+            onClick={handleOpen}
+            sx={{
+              color: "text.secondary",
+              opacity: 0.72,
+              "&:hover": { opacity: 1, bgcolor: "action.hover" },
+            }}
+          >
+            <MoreVertIcon sx={{ fontSize: appTokens.sizes.icon.panelAction }} />
+          </IconButton>
+        </span>
       </Tooltip>
       <Menu
         anchorEl={anchorEl}
@@ -86,7 +88,7 @@ export function PackHeaderOverflowMenu({
         </MenuItem>
         <MenuItem
           onClick={() => handleMenuAction(onExportStickers)}
-          disabled={stickerCount === 0}
+          disabled={!canExport}
           dense
         >
           <ListItemIcon>
@@ -107,11 +109,15 @@ export function PackHeaderOverflowMenu({
           </ListItemIcon>
           <ListItemText>{appTokens.copy.actions.changeIcon}</ListItemText>
         </MenuItem>
-        <Tooltip title={deleteTooltip} placement="left">
+        <Tooltip
+          classes={{ popper: "workspace-hint" }}
+          title={deleteTooltip}
+          placement="left"
+        >
           <span>
             <MenuItem
               onClick={() => handleMenuAction(onDelete)}
-              disabled={pack.source !== "local"}
+              disabled={!!pack.telegram}
               dense
               sx={{ color: "error.main" }}
             >

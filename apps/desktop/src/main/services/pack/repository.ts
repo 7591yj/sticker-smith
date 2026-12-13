@@ -312,7 +312,11 @@ export class PackRepository {
 
   async archive(packId: string, accountId?: number) {
     return this.withPackMutationLock(packId, async () => {
-      const { rootPath } = await this.readPackRecordById(packId);
+      const { rootPath, record } = await this.readPackRecordById(packId);
+      if (record.publication)
+        throw Error(
+          "Resume the interrupted upload or unlock the draft before deleting.",
+        );
       const target = path.join(
         this.settingsService.getLibraryRoot(),
         accountId ? `telegram/drafts/${accountId}` : "trash",

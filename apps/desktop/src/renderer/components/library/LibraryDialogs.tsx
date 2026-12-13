@@ -1,22 +1,22 @@
 import { appTokens } from "../../../theme/appTokens";
 import { RenameDialog } from "../RenameDialog";
 import { TelegramAuthDialog } from "../TelegramAuthDialog";
-import type { SidebarProps } from "./types";
-import type { SidebarModel } from "./useSidebarModel";
+import type { LibraryProps } from "./types";
+import type { LibraryModel } from "./useLibraryModel";
 
-export function SidebarDialogs({
+export function LibraryDialogs({
   model,
   props,
 }: {
-  model: SidebarModel;
-  props: SidebarProps;
+  model: LibraryModel;
+  props: LibraryProps;
 }) {
   return (
     <>
       <RenameDialog
         open={model.createDialogOpen}
-        title={appTokens.copy.dialogs.newPack}
-        label={appTokens.copy.dialogs.packName}
+        title="New pack"
+        label="Pack name"
         initialValue=""
         onConfirm={model.handleCreate}
         onClose={() => model.setCreateDialogOpen(false)}

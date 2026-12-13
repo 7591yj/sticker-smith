@@ -23,6 +23,7 @@ interface PlaceholderPreviewProps {
 }
 
 interface MediaPreviewProps {
+  embedded?: boolean;
   fileUrl: string;
   filename: string;
 }
@@ -110,7 +111,7 @@ const mediaPreviewStyle = {
 
 const previewContainerStyle = { width: "100%", height: "100%" } as const;
 
-function VideoPreview({ fileUrl, filename }: MediaPreviewProps) {
+function VideoPreview({ fileUrl, filename, embedded }: MediaPreviewProps) {
   const [playing, setPlaying] = useState(false);
   const [visible, setVisible] = useState(
     typeof IntersectionObserver === "undefined",
@@ -158,7 +159,7 @@ function VideoPreview({ fileUrl, filename }: MediaPreviewProps) {
     <div
       ref={preview}
       style={previewContainerStyle}
-      tabIndex={0}
+      tabIndex={embedded ? undefined : 0}
       aria-label={`Preview ${filename}`}
       onPointerEnter={play}
       onPointerLeave={stop}
@@ -234,11 +235,18 @@ export function FilePreview({
   kind,
   downloadState,
   placeholderLabel,
+  embedded,
 }: PreviewProps) {
   const extension = (kind ?? getFileExtension(relativePath)).toLowerCase();
 
   if (downloadState && downloadState !== "ready") {
-    return <PlaceholderPreview label={downloadState === "failed" ? "Media failed" : "Media unavailable"} />;
+    return (
+      <PlaceholderPreview
+        label={
+          downloadState === "failed" ? "Media failed" : "Media unavailable"
+        }
+      />
+    );
   }
   if (!absolutePath) return <PlaceholderPreview label={placeholderLabel} />;
 
@@ -253,6 +261,7 @@ export function FilePreview({
   if (VIDEO_EXTENSIONS.has(extension))
     return (
       <VideoPreview
+        embedded={embedded}
         key={fileUrl}
         fileUrl={fileUrl}
         filename={getLeafName(relativePath)}

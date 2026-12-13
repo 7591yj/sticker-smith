@@ -44,6 +44,25 @@ const stickerSmith: StickerSmithApi = {
       };
     },
   },
+  onMenuCommand(listener) {
+    const handle = (_event: unknown, shortcut: string) => {
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        (active.isContentEditable ||
+          active.matches("textarea,input:not([type=range])")) &&
+        ["a", "z", "shift+z"].includes(shortcut)
+      ) {
+        ipcRenderer.send("workspace.textEdit", shortcut);
+        return;
+      }
+      listener(shortcut);
+    };
+    ipcRenderer.on("workspace.command", handle);
+    return () => {
+      ipcRenderer.removeListener("workspace.command", handle);
+    };
+  },
   settings: {
     getConfig: () => ipcRenderer.invoke("settings.getConfig"),
   },
@@ -72,8 +91,13 @@ const stickerSmith: StickerSmithApi = {
       ipcRenderer.invoke("telegram.getPacksWithPendingEdits"),
     downloadPackMedia: (input: { packId: string }): Promise<void> =>
       ipcRenderer.invoke("telegram.downloadPackMedia", input),
+    unlockUnsentDraft: (input) =>
+      ipcRenderer.invoke("telegram.unlockUnsentDraft", input),
     publishLocalPack: (input: PublishLocalPackInput): Promise<void> =>
       ipcRenderer.invoke("telegram.publishLocalPack", input),
+    review: (input) => ipcRenderer.invoke("telegram.review", input),
+    resolveReview: (input) =>
+      ipcRenderer.invoke("telegram.resolveReview", input),
     updateTelegramPack: (input: UpdateTelegramPackInput): Promise<void> =>
       ipcRenderer.invoke("telegram.updateTelegramPack", input),
     subscribe: (listener: (event: TelegramEvent) => void) => {
@@ -100,6 +124,10 @@ const stickerSmith: StickerSmithApi = {
       ipcRenderer.invoke("packs.delete", input),
     get: (packId: string): Promise<StickerPackDetails> =>
       ipcRenderer.invoke("packs.get", { packId }),
+    undo: (input) => ipcRenderer.invoke("packs.undo", input),
+    redo: (input) => ipcRenderer.invoke("packs.redo", input),
+    setTelegramTitle: (input) =>
+      ipcRenderer.invoke("packs.setTelegramTitle", input),
     setTelegramShortName: (
       input: SetPackTelegramShortNameInput,
     ): Promise<StickerPack> =>
@@ -156,8 +184,7 @@ const stickerSmith: StickerSmithApi = {
       ipcRenderer.invoke("stickers.deleteMany", input),
     revealInFolder: (input: { packId: string; relativePath?: string }) =>
       ipcRenderer.invoke("stickers.revealInFolder", input),
-    exportFolder: (input: { packId: string }) =>
-      ipcRenderer.invoke("stickers.exportFolder", input),
+    exportFolder: (input) => ipcRenderer.invoke("stickers.exportFolder", input),
   },
   conversion: {
     convert: (input: ConvertInput) =>

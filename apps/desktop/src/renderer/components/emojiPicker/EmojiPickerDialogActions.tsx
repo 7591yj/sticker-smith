@@ -3,12 +3,14 @@ import DialogActions from "@mui/material/DialogActions";
 import { appTokens } from "../../../theme/appTokens";
 
 export function EmojiPickerDialogActions({
+  count,
   canClear,
   clearSelection,
   confirmSelection,
   onClose,
   submitting,
 }: {
+  count: number;
   canClear: boolean;
   clearSelection: () => void;
   confirmSelection: () => Promise<void>;
@@ -16,24 +18,32 @@ export function EmojiPickerDialogActions({
   submitting: boolean;
 }) {
   return (
-    <DialogActions sx={{ px: 3, pb: 2 }}>
-      <Button size="small" onClick={onClose} disabled={submitting}>
-        {appTokens.copy.actions.cancel}
-      </Button>
+    <DialogActions>
       <Button
         size="small"
+        color="inherit"
         onClick={clearSelection}
         disabled={submitting || !canClear}
       >
-        {appTokens.copy.actions.clear}
+        Clear selection
+      </Button>
+      <Button
+        color="inherit"
+        size="small"
+        onClick={onClose}
+        disabled={submitting}
+      >
+        {appTokens.copy.actions.cancel}
       </Button>
       <Button
         size="small"
         variant="contained"
         onClick={() => void confirmSelection()}
-        disabled={submitting}
+        disabled={submitting || (count > 1 && !canClear)}
       >
-        {appTokens.copy.actions.apply}
+        {count > 1
+          ? "Apply to " + count + " stickers"
+          : appTokens.copy.actions.apply}
       </Button>
     </DialogActions>
   );

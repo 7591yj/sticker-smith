@@ -1,5 +1,5 @@
 import type { StickerItem } from "@sticker-smith/shared";
-import { formatCountLabel } from "../browserStyles";
+
 import { sortItemsWithPinnedFirst } from "../fileBrowser/utils";
 import { formatOrderLabel } from "../stickerOrder";
 import {
@@ -7,10 +7,10 @@ import {
   isDraft,
   isFailed,
   isReady,
+  isOversized,
   type StickerStatus,
 } from "./stickerStatus";
 import type {
-  FilterCounts,
   StickerContextMenuState,
   StickerFilter,
   StickerSort,
@@ -31,10 +31,11 @@ export function filterAndSortStickers(
   filter: StickerFilter,
   query: string,
   sort: StickerSort,
+  iconStickerId: string | null = null,
 ) {
   const normalizedQuery = query.trim().toLowerCase();
   return stickers
-    .filter((sticker) => matchesFilter(sticker, filter))
+    .filter((sticker) => matchesFilter(sticker, filter, iconStickerId))
     .filter(
       (sticker) =>
         !normalizedQuery ||
@@ -68,7 +69,11 @@ function compareStickers(
   }
 }
 
-export function matchesFilter(sticker: StickerItem, filter: StickerFilter) {
+export function matchesFilter(
+  sticker: StickerItem,
+  filter: StickerFilter,
+  iconStickerId: string | null = null,
+) {
   switch (filter) {
     case "draft":
       return isDraft(sticker);
@@ -78,6 +83,8 @@ export function matchesFilter(sticker: StickerItem, filter: StickerFilter) {
       return getStickerStatus(sticker) === "synced";
     case "modified":
       return getStickerStatus(sticker) === "modified";
+    case "oversized":
+      return isOversized(sticker, iconStickerId);
     case "failed":
       return isFailed(sticker);
     default:
@@ -85,39 +92,30 @@ export function matchesFilter(sticker: StickerItem, filter: StickerFilter) {
   }
 }
 
-export function summarizeFilterCounts(stickers: StickerItem[]): FilterCounts {
-  return stickers.reduce<FilterCounts>(
+export function summarizeFilterCounts(
+  stickers: StickerItem[],
+  iconStickerId: string | null = null,
+) {
+  return stickers.reduce(
     (summary, sticker) => {
       summary.all += 1;
       if (isDraft(sticker)) summary.draft += 1;
       if (getStickerStatus(sticker) === "ready") summary.ready += 1;
       if (getStickerStatus(sticker) === "synced") summary.synced += 1;
       if (getStickerStatus(sticker) === "modified") summary.modified += 1;
+      if (isOversized(sticker, iconStickerId)) summary.oversized += 1;
       if (isFailed(sticker)) summary.failed += 1;
       return summary;
     },
-    { all: 0, draft: 0, ready: 0, synced: 0, modified: 0, failed: 0 },
-  );
-}
-
-export function formatResultCountLabel(
-  visibleCount: number,
-  totalCount: number,
-  filter: StickerFilter,
-  query: string,
-) {
-  return filter === "all" && query.trim().length === 0
-    ? formatCountLabel(totalCount, "sticker")
-    : `${visibleCount} of ${formatCountLabel(totalCount, "sticker")}`;
-}
-
-export function summarizeStickerStatuses(stickers: StickerItem[]) {
-  return stickers.reduce(
-    (summary, sticker) => {
-      summary[getStickerStatus(sticker)] += 1;
-      return summary;
+    {
+      all: 0,
+      draft: 0,
+      ready: 0,
+      synced: 0,
+      modified: 0,
+      failed: 0,
+      oversized: 0,
     },
-    { draft: 0, ready: 0, synced: 0, modified: 0, failed: 0 },
   );
 }
 
