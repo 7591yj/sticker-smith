@@ -111,13 +111,18 @@ export class TelegramFallbackSecretStore {
   async setSecret(accountKey: string, key: SecretKey, value: string) {
     const safeStorage = await this.getSafeStorage();
     const secrets = await this.readFallbackSecrets();
-    secrets.secrets[this.accountName(accountKey, key)] =
-      safeStorage?.isEncryptionAvailable()
-        ? {
-            storage: "safe_storage",
-            value: safeStorage.encryptString(value).toString("base64"),
-          }
-        : { storage: "plain_text", value };
+    if (
+      !safeStorage?.isEncryptionAvailable() ||
+      safeStorage.getSelectedStorageBackend?.() === "basic_text"
+    ) {
+      throw Error(
+        "Telegram needs a system keychain or protected storage. Unlock your keychain or continue working locally.",
+      );
+    }
+    secrets.secrets[this.accountName(accountKey, key)] = {
+      storage: "safe_storage",
+      value: safeStorage.encryptString(value).toString("base64"),
+    };
     await this.writeFallbackSecrets(secrets);
   }
 

@@ -56,10 +56,10 @@ The desktop app persists data under:
 - macOS: `~/Library/Application Support/StickerSmith`
 - Windows: `%APPDATA%/StickerSmith`
 
-Telegram secrets prefer the OS keychain. If the keychain and Electron
-`safeStorage` are both unavailable, Sticker Smith falls back to plaintext
-storage in `telegram/secrets.json` under the library root. This is a common
-Linux/Nix development-shell case when no desktop secret service is available.
+New Telegram connections require the OS keychain or protected Electron
+`safeStorage`. On Linux, unlock a desktop keyring before connecting.
+Local editing and export work offline. Older plaintext fallback entries can
+still be read. Signing out clears the saved account secrets.
 
 ## Library and recovery
 
@@ -70,6 +70,9 @@ Linux/Nix development-shell case when no desktop secret service is available.
 - Deleted projects move to `trash/` in the library root. With the app closed,
   move a project folder back into `packs/` to restore it. Keep only one active
   copy per pack ID. Trash and archived drafts use disk space until removed.
+- Sync skips unpublished edits. Signing out archives mirrors in
+  `telegram/drafts/<user-id>/`. Sync after signing back into that account
+  restores them. If the app cannot identify the user, check `trash/`.
 - Imports keep originals and derived WebM files separately. **Repair media**
   retries failed conversions and saves the available bytes before fixing a
   mislabeled early-v4 file. Reimport an original if the managed file is gone.

@@ -2,6 +2,7 @@ import type {
   TelegramRemoteStickerSet,
   TelegramTdlibService,
 } from "../tdlib/service";
+import { telegramPackHasPendingEdits } from "../../library/helpers";
 import { describeUnsupportedStickerSet } from "../auth/service";
 import { supportsTelegramMirrorEditing } from "../mirror/support";
 import { TelegramPackMediaDownloader } from "./mediaDownloader";
@@ -22,7 +23,6 @@ export type { TelegramSyncServiceOptions } from "./types";
 export class TelegramSyncService {
   private readonly activeDownloads: ActiveDownloadMap = new Map();
   private readonly mediaDownloader: TelegramPackMediaDownloader;
-  private activeOwnedPackSync: Promise<void> | null = null;
 
   constructor(private readonly options: TelegramSyncServiceOptions) {
     this.mediaDownloader = new TelegramPackMediaDownloader(
@@ -55,7 +55,7 @@ export class TelegramSyncService {
   async getRemoteStickerSetOrThrow(stickerSetId: string) {
     const remoteSet =
       await this.options.auth.tdlibService.getStickerSet(stickerSetId);
-    if (!remoteSet.stickerSetId) {
+    if (remoteSet.stickerSetId !== stickerSetId || !remoteSet.stickers.length) {
       throw new Error(`Unable to load Telegram sticker set ${stickerSetId}.`);
     }
     return remoteSet;
@@ -63,10 +63,14 @@ export class TelegramSyncService {
 
   async syncRemoteStickerSet(
     stickerSet: TelegramRemoteStickerSet,
-    options: { publishedFromLocalPackId?: string | null } = {},
+    options: {
+      publishedFromLocalPackId?: string | null;
+      expectedRevision?: string;
+    } = {},
   ) {
     const mirrorContext = await this.resolveMirrorContext(stickerSet, options);
 
+    if (mirrorContext.skipId) return mirrorContext.skipId;
     if (!supportsTelegramMirrorEditing(stickerSet.format)) {
       return this.syncUnsupportedStickerSet(
         stickerSet,
@@ -77,21 +81,8 @@ export class TelegramSyncService {
     return this.syncEditableStickerSet(stickerSet, mirrorContext);
   }
 
-  async syncOwnedPacks(): Promise<void> {
-    if (this.activeOwnedPackSync) return this.activeOwnedPackSync;
-
-    const syncPromise = runOwnedPackSync(
-      this.options,
-      this.syncRemoteStickerSet.bind(this),
-    );
-    this.activeOwnedPackSync = syncPromise;
-
-    try {
-      await syncPromise;
-    } finally {
-      if (this.activeOwnedPackSync === syncPromise)
-        this.activeOwnedPackSync = null;
-    }
+  syncOwnedPacks() {
+    return runOwnedPackSync(this.options, this.syncRemoteStickerSet.bind(this));
   }
 
   async downloadPackMedia(input: { packId: string; force?: boolean }) {
@@ -100,7 +91,10 @@ export class TelegramSyncService {
 
   private async resolveMirrorContext(
     stickerSet: TelegramRemoteStickerSet,
-    options: { publishedFromLocalPackId?: string | null },
+    options: {
+      publishedFromLocalPackId?: string | null;
+      expectedRevision?: string;
+    },
   ) {
     const existingMirror =
       await this.options.libraryService.findPackByTelegramStickerSetId(
@@ -108,6 +102,13 @@ export class TelegramSyncService {
       );
 
     return {
+      skipId:
+        !options.expectedRevision &&
+        existingMirror &&
+        telegramPackHasPendingEdits(existingMirror.record)
+          ? existingMirror.record.id
+          : null,
+      expectedRevision: options.expectedRevision,
       existingThumbnailPath:
         existingMirror?.record.telegram?.thumbnailPath ?? null,
       publishedFromLocalPackId:
@@ -144,6 +145,7 @@ export class TelegramSyncService {
   private async syncEditableStickerSet(
     stickerSet: TelegramRemoteStickerSet,
     context: {
+      expectedRevision?: string;
       existingThumbnailPath: string | null;
       publishedFromLocalPackId: string | null;
     },
@@ -152,13 +154,14 @@ export class TelegramSyncService {
       this.options,
       stickerSet,
       {
-        allowDownload: !(await hasAccessibleLocalFile(
-          context.existingThumbnailPath,
-        )),
+        allowDownload:
+          Boolean(context.expectedRevision) ||
+          !(await hasAccessibleLocalFile(context.existingThumbnailPath)),
       },
     );
     const details = await this.options.mirrorService.upsertStickerSet({
       stickerSet,
+      expectedRevision: context.expectedRevision,
       thumbnailPath,
       hasThumbnail: hasRemoteThumbnail(stickerSet),
       thumbnailExtension: inferStickerSetThumbnailExtension(stickerSet),
@@ -167,12 +170,21 @@ export class TelegramSyncService {
       lastSyncError: null,
     });
 
+    if (telegramPackHasPendingEdits(details.record)) return details.record.id;
     this.options.emit({
       type: "pack_sync_started",
       packId: details.record.id,
       stickerSetId: stickerSet.stickerSetId,
     });
-    await this.downloadPackMedia({ packId: details.record.id });
+    if (
+      details.record.stickers.some(
+        (sticker) => sticker.downloadState !== "ready",
+      )
+    )
+      await this.mediaDownloader.downloadPackMedia({
+        packId: details.record.id,
+        remoteSet: stickerSet,
+      });
     await this.options.mirrorService.markPackSyncState(
       details.record.id,
       "idle",

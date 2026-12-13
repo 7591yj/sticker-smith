@@ -40,7 +40,7 @@ export function registerQueryTests() {
             sticker_type: { _: "stickerTypeRegular" },
             sticker_format: { _: "stickerFormatWebm" },
             thumbnail: null,
-            stickers: [],
+            stickers: [{ id: "123", format: { _: "stickerFormatWebm" } }],
           };
         }
         return null;
@@ -56,6 +56,30 @@ export function registerQueryTests() {
     });
   });
 
+  it("continues through short, overlapping pages and stops on a repeated page", async () => {
+    const { requests, service } = createServiceWithClient(
+      TelegramTdlibService,
+      async (request) => {
+        if (request._ === "getOwnedStickerSets")
+          return {
+            sets:
+              request.offset_sticker_set_id === "0"
+                ? [{ id: "1" }]
+                : [{ id: "1" }, { id: "2" }],
+          };
+        return { id: request.set_id, stickers: [{ id: "ok" }] };
+      },
+    );
+    expect(
+      (await service.getOwnedStickerSets()).map((item) => item.stickerSetId),
+    ).toEqual(["1", "2"]);
+    expect(
+      requests
+        .filter((r) => r._ === "getOwnedStickerSets")
+        .map((r) => r.offset_sticker_set_id),
+    ).toEqual(["0", "1", "2"]);
+  });
+
   it("preserves large sticker set ids without numeric coercion", async () => {
     const { requests, service } = createServiceWithClient(
       TelegramTdlibService,
@@ -66,7 +90,7 @@ export function registerQueryTests() {
         sticker_type: { _: "stickerTypeRegular" },
         sticker_format: { _: "stickerFormatWebm" },
         thumbnail: null,
-        stickers: [],
+        stickers: [{ id: "123", format: { _: "stickerFormatWebm" } }],
       }),
     );
 

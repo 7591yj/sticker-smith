@@ -1,5 +1,11 @@
 import path from "node:path";
-import type { DownloadState, TelegramPackSummary } from "@sticker-smith/shared";
+import { pathExists } from "../../../utils/fsUtils";
+import { telegramPackHasPendingEdits } from "../../library/helpers";
+import type {
+  DownloadState,
+  StickerPackRecord,
+  TelegramPackSummary,
+} from "@sticker-smith/shared";
 import { compactStickerOrders } from "../../pack/normalizer";
 import { PackRepository } from "../../pack/repository";
 import type { SettingsService } from "../../settingsService";
@@ -37,9 +43,7 @@ export class TelegramMirrorStore {
 
   private async writeUpsertedTelegramMirror(
     input: TelegramMirrorUpsertInput,
-    existing: Awaited<
-      ReturnType<PackRepository["findPackByTelegramStickerSetId"]>
-    >,
+    existing: StickerPackRecord | null,
     rootPath: string,
   ) {
     const storedThumbnailPath = await syncTelegramThumbnailFile(
@@ -51,7 +55,7 @@ export class TelegramMirrorStore {
       },
     );
     const record = buildMirrorRecord({
-      existing: existing?.record ?? null,
+      existing,
       upsertInput: input,
       storedThumbnailPath,
     });
@@ -70,9 +74,20 @@ export class TelegramMirrorStore {
       existing?.rootPath ??
       path.join(this.repo.getPacksRoot(), `telegram-${input.stickerSetId}`);
     const lockId = existing?.record.id ?? `telegram-${input.stickerSetId}`;
-    return this.repo.withPackMutationLock(lockId, () =>
-      this.writeUpsertedTelegramMirror(input, existing, rootPath),
-    );
+    return this.repo.withPackMutationLock(lockId, async () => {
+      const current = (await pathExists(rootPath))
+        ? await this.repo.readPackRecordFromRoot(rootPath)
+        : null;
+      if (current && current.telegram?.stickerSetId !== input.stickerSetId)
+        throw Error("Cannot replace a different pack");
+      if (input.expectedRevision !== undefined) {
+        if (current?.updatedAt !== input.expectedRevision)
+          throw Error("Draft changed during update. Local edits were kept.");
+      } else if (current && telegramPackHasPendingEdits(current)) {
+        return { record: current, rootPath };
+      }
+      return this.writeUpsertedTelegramMirror(input, current, rootPath);
+    });
   }
 
   async writeTelegramStickerFile(input: {

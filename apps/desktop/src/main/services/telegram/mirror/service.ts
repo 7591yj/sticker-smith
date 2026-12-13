@@ -1,4 +1,4 @@
-import path from "node:path";
+import { hashEmojiList } from "@sticker-smith/shared";
 
 import type { LibraryService } from "../../library/service";
 import { nowIso } from "../../../utils/timeUtils";
@@ -17,6 +17,7 @@ export class TelegramMirrorService {
 
   async upsertStickerSet(input: {
     stickerSet: TelegramRemoteStickerSet;
+    expectedRevision?: string;
     thumbnailPath: string | null;
     hasThumbnail?: boolean;
     thumbnailExtension?: string | null;
@@ -29,6 +30,7 @@ export class TelegramMirrorService {
     const includeStickers = input.includeStickers ?? true;
 
     return this.libraryService.upsertTelegramMirror({
+      expectedRevision: input.expectedRevision,
       stickerSetId: stickerSet.stickerSetId,
       title: stickerSet.title,
       shortName: stickerSet.shortName,
@@ -111,7 +113,7 @@ export class TelegramMirrorService {
       packId: input.packId,
       stickerId: input.stickerId,
       sourceFilePath: input.file.localPath,
-      relativePath: relativeStickerPath(input.sticker.position),
+      baselineEmojiHash: hashEmojiList(input.sticker.emojiList),
     });
   }
 }

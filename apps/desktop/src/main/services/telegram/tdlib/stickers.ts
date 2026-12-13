@@ -34,42 +34,40 @@ export class TelegramTdlibStickerService {
       offset_sticker_set_id: offsetStickerSetId,
       limit: OWNED_STICKER_SETS_PAGE_SIZE,
     });
-    return Array.isArray(response?.sets) ? response.sets : [];
-  }
-
-  private getNextOwnedStickerSetOffset(chunk: any[]) {
-    if (chunk.length < OWNED_STICKER_SETS_PAGE_SIZE) {
-      return null;
-    }
-
-    const lastSetId = String(chunk.at(-1)?.id ?? "");
-    return /^[1-9]\d*$/.test(lastSetId) ? lastSetId : null;
-  }
-
-  private async listOwnedStickerSetSummaries() {
-    const sets: any[] = [];
-    let offsetStickerSetId: string | null = "0";
-
-    while (offsetStickerSetId !== null) {
-      const chunk = await this.getOwnedStickerSetPage(offsetStickerSetId);
-      if (chunk.length === 0) break;
-      sets.push(...chunk);
-      offsetStickerSetId = this.getNextOwnedStickerSetOffset(chunk);
-    }
-
-    return sets;
-  }
-
-  private async getFullStickerSet(set: any) {
-    const full = await this.requireClient().invoke({ _: "getStickerSet", set_id: set.id });
-    return mapStickerSet(full);
+    if (!Array.isArray(response?.sets))
+      throw Error("Invalid Telegram inventory");
+    return response.sets;
   }
 
   async getOwnedStickerSets() {
-    const sets = await this.listOwnedStickerSetSummaries();
-    const fullSets: TelegramRemoteStickerSet[] = [];
-    for (const set of sets) fullSets.push(await this.getFullStickerSet(set));
-    return fullSets;
+    const ids = new Set<string>();
+    let offset = "0";
+    while (true) {
+      const page = await this.getOwnedStickerSetPage(offset);
+      if (!page.length) break;
+      const previous = ids.size;
+      for (const item of page) {
+        const id = String(item?.id ?? "");
+        if (!/^[1-9]\d*$/.test(id)) throw Error("Invalid Telegram set ID");
+        ids.add(id);
+      }
+      if (ids.size === previous) break;
+      const next = String(page.at(-1).id);
+      if (next === offset) break;
+      offset = next;
+    }
+    const sets: TelegramRemoteStickerSet[] = [];
+    for (const id of ids) {
+      const remote = await this.getStickerSet(id);
+      if (
+        remote.stickerSetId !== id ||
+        !remote.stickers.length ||
+        remote.stickers.some((item) => !item.stickerId)
+      )
+        throw Error("Incomplete Telegram sticker set");
+      sets.push(remote);
+    }
+    return sets;
   }
 
   async getStickerSet(stickerSetId: string) {

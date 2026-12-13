@@ -68,7 +68,7 @@ describe("TelegramSecretsService", () => {
     );
   });
 
-  it("stores secrets in plaintext when keychain and safeStorage are unavailable", async () => {
+  it("refuses new plaintext secrets when keychain and safeStorage are unavailable", async () => {
     const root = await createTempRoot();
 
     const service = new TelegramSecretsService(
@@ -87,12 +87,13 @@ describe("TelegramSecretsService", () => {
       },
     );
 
-    await service.setSecret("default", "api_hash", "secret-hash");
-
-    expect(await service.getSecret("default", "api_hash")).toBe("secret-hash");
     await expect(
-      fs.readFile(path.join(root, "telegram", "secrets.json"), "utf8"),
-    ).resolves.toContain('"storage": "plain_text"');
+      service.setSecret("default", "api_hash", "secret-hash"),
+    ).rejects.toThrow(/protected storage/);
+    expect(await service.getSecret("default", "api_hash")).toBeNull();
+    await expect(
+      fs.access(path.join(root, "telegram", "secrets.json")),
+    ).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("reads legacy safeStorage-backed fallback secrets", async () => {

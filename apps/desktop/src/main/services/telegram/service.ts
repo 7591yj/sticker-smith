@@ -82,6 +82,17 @@ export class TelegramService {
     this.syncService.attachToTdlib(tdlibService);
   }
 
+  private pending = Promise.resolve();
+
+  private serialize<T>(action: () => Promise<T>) {
+    const result = this.pending.then(action);
+    this.pending = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
   private emit(event: TelegramEvent) {
     for (const listener of this.listeners) {
       listener(event);
@@ -119,15 +130,15 @@ export class TelegramService {
   }
 
   async logout(): Promise<TelegramState> {
-    return this.auth.logout();
+    return this.serialize(() => this.auth.logout());
   }
 
   async reset(): Promise<TelegramState> {
-    return this.auth.reset();
+    return this.serialize(() => this.auth.reset());
   }
 
   async syncOwnedPacks(): Promise<void> {
-    return this.syncService.syncOwnedPacks();
+    return this.serialize(() => this.syncService.syncOwnedPacks());
   }
 
   async getPacksWithPendingEdits(): Promise<{ packId: string; name: string }[]> {
@@ -135,14 +146,18 @@ export class TelegramService {
   }
 
   async downloadPackMedia(input: { packId: string; force?: boolean }) {
-    return this.syncService.downloadPackMedia(input);
+    return this.serialize(() => this.syncService.downloadPackMedia(input));
   }
 
   async publishLocalPack(input: PublishLocalPackInput) {
-    return this.packMutationService.publishLocalPack(input);
+    return this.serialize(() =>
+      this.packMutationService.publishLocalPack(input),
+    );
   }
 
   async updateTelegramPack(input: UpdateTelegramPackInput) {
-    return this.packMutationService.updateTelegramPack(input);
+    return this.serialize(() =>
+      this.packMutationService.updateTelegramPack(input),
+    );
   }
 }

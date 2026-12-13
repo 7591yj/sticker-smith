@@ -32,22 +32,38 @@ function getStickerSetFormat(
 }
 
 function mapStickerEmojiList(emoji: unknown) {
-  if (Array.isArray(emoji)) return emoji;
+  if (Array.isArray(emoji))
+    return emoji.filter(
+      (entry): entry is string => typeof entry === "string" && entry.length > 0,
+    );
   if (typeof emoji !== "string" || emoji.length === 0) return [];
   return emoji.trim().split(/\s+/);
 }
 
-function mapSticker(sticker: any, index: number): TelegramRemoteSticker {
+function mapSticker(
+  sticker: unknown,
+  index: number,
+  emojis: unknown,
+): TelegramRemoteSticker {
   const file = getObjectValue(sticker, "sticker");
   const remote = getObjectValue(file, "remote");
 
   return {
-    stickerId: String(getObjectValue(sticker, "id") ?? index),
+    stickerId: String(
+      getObjectValue(sticker, "id") ??
+        getObjectValue(remote, "unique_id") ??
+        getObjectValue(remote, "id") ??
+        "",
+    ),
     fileId: getObjectValue(remote, "id") ?? null,
     fileUniqueId: getObjectValue(remote, "unique_id") ?? null,
     numericFileId: asNumber(getObjectValue(file, "id")),
     position: index,
-    emojiList: mapStickerEmojiList(getObjectValue(sticker, "emoji")),
+    emojiList: mapStickerEmojiList(
+      Array.isArray(emojis) && emojis.length
+        ? emojis
+        : getObjectValue(sticker, "emoji"),
+    ),
     format: mapStickerFormat(getObjectValue(sticker, "format")),
   };
 }
@@ -74,6 +90,8 @@ export function mapStickerSet(set: any): TelegramRemoteStickerSet {
     format: getStickerSetFormat(stickerFormats),
     thumbnailStickerId: thumbnail.stickerId,
     thumbnailFile: thumbnail.file ? mapFile(thumbnail.file) : null,
-    stickers: stickers.map(mapSticker),
+    stickers: stickers.map((item: unknown, index: number) =>
+      mapSticker(item, index, set?.emojis?.[index]?.emojis),
+    ),
   };
 }
