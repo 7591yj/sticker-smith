@@ -1,6 +1,10 @@
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { directAgentSchema, type StickerItem } from "@sticker-smith/shared";
+import {
+  directAgentSchema,
+  type FillEmptyEmojisInput,
+  type StickerItem,
+} from "@sticker-smith/shared";
 import {
   createPack,
   createDisconnectedTelegramState,
@@ -322,6 +326,80 @@ it("keeps the gallery interactive and saves just the first prediction after impo
         expectedSha256: "a".repeat(64),
       })),
     });
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("holds automatic picks until staged review choices have been saved", async () => {
+  let current = details;
+  let created = false;
+  installStickerSmithMock({
+    getState: async () => createDisconnectedTelegramState(),
+    syncOwnedPacks: vi.fn(),
+    list: async () => (created ? [pack] : []),
+    get: async () => current,
+  });
+  const pending = Promise.withResolvers<{ assignments: typeof results }>();
+  const fillEmptyEmojis = vi.fn(
+    async ({ assignments }: FillEmptyEmojisInput) => {
+      current = {
+        pack,
+        stickers: current.stickers.map((item) => {
+          const pick = assignments.find((a) => a.stickerId === item.id);
+          return !item.emojiList.length && pick
+            ? { ...item, emojiList: pick.emojis }
+            : item;
+        }),
+      };
+      return current;
+    },
+  );
+  Object.assign(window.stickerSmith, {
+    stickers: {
+      suggestEmoji: () => pending.promise,
+      onAutoFillProgress: () => () => {},
+      personalize: async () => null,
+      fillEmptyEmojis,
+    },
+  });
+  Object.assign(window.stickerSmith.packs, {
+    createFromFiles: async () => {
+      created = true;
+      return details;
+    },
+  });
+  storeImportPreference({ source: "codex", sharePreviews: true });
+  const { root } = await renderApp();
+  const click = async (name: string) => {
+    const button = [...document.querySelectorAll("button")].find((b) =>
+      b.textContent?.startsWith(name),
+    );
+    expect(button, name).toBeDefined();
+    await act(async () => button!.click());
+  };
+  try {
+    await click("Choose files");
+    await act(async () => {
+      await import("../src/renderer/components/emojiReview/EmojiReviewDialog");
+      document
+        .querySelector<HTMLButtonElement>('[aria-label="Review emoji"]')!
+        .click();
+    });
+    await click("👋");
+    await act(async () => pending.resolve({ assignments: results }));
+    expect(fillEmptyEmojis).not.toHaveBeenCalled();
+    await click("Save (1)");
+    expect(fillEmptyEmojis).toHaveBeenCalledTimes(2);
+    expect(fillEmptyEmojis.mock.calls[0][0].assignments).toEqual([
+      { stickerId: "wave", emojis: ["👋"] },
+    ]);
+    expect(current.stickers.map((s) => s.emojiList)).toEqual([
+      ["👋"],
+      ["😆"],
+      ["🤔"],
+      [],
+    ]);
   } finally {
     await act(async () => root.unmount());
   }

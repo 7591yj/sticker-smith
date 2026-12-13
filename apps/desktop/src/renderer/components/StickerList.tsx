@@ -21,6 +21,7 @@ import type { StickerItem, StickerPackDetails } from "@sticker-smith/shared";
 import { appTokens } from "../../theme/appTokens";
 import { useCommands, shortcutLabel } from "./CommandCenter";
 import { FilePreview } from "./fileBrowser";
+import { useManualEmojiEdit } from "./emojiReview/manualEditing";
 import { canSharePreview } from "./emojiReview/agentRequest";
 import { AgentFillResult, type AgentFill } from "./emojiReview/AgentFillResult";
 import { StickerBrowser } from "./stickerList/StickerBrowser";
@@ -110,6 +111,12 @@ export function StickerList({
   const [emojiEditStickerIds, setEmojiEditStickerIds] = useState<
     string[] | null
   >(null);
+  useManualEmojiEdit(
+    packId,
+    !!emojiEditStickerIds ||
+      (review?.packId === packId &&
+        (!review.fillRevision || review.fillRevision === revision)),
+  );
   const [deleteStickerIds, setDeleteStickerIds] = useState<string[] | null>(
     null,
   );

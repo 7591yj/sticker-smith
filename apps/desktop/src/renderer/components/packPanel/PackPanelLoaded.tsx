@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Alert, Box, Button } from "@mui/material";
 import type { StickerPackDetails } from "@sticker-smith/shared";
 import { RenameDialog } from "../RenameDialog";
+import { useManualEmojiEdit } from "../emojiReview/manualEditing";
 import { StickerList } from "../StickerList";
 import { TelegramPublishDialog } from "../TelegramPublishDialog";
 import { PackPanelHeader } from "./PackPanelHeader";
@@ -26,6 +27,7 @@ export function PackPanelLoaded(
   const [review, setReview] = useState(
     () => !!(pack.publication || pack.telegram?.inFlight),
   );
+  useManualEmojiEdit(pack.id, review || !!props.reviewRequested);
   const locked =
     !!pack.publication || props.telegramUpdating || props.telegramPublishing;
   const unsupported = pack.telegram?.syncState === "unsupported";

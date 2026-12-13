@@ -10,6 +10,7 @@ import {
   onImportSourceChange,
   readImportPreference,
 } from "./importPreferences";
+import { waitForManualEdits } from "./manualEditing";
 import { canSharePreview } from "./agentRequest";
 
 export function useImportEmoji({
@@ -56,6 +57,7 @@ export function useImportEmoji({
     const packId = batch.details.pack.id;
     setNotice("");
     async function run(request: ImportBatch) {
+      await waitForManualEdits(packId, signal);
       const details = await window.stickerSmith.packs.get(packId);
       signal.throwIfAborted();
       const preference = readImportPreference();
@@ -77,6 +79,8 @@ export function useImportEmoji({
       );
       signal.throwIfAborted();
       if (assignments.length) {
+        await waitForManualEdits(packId, signal);
+        signal.throwIfAborted();
         active.current = null;
         setSaving(true);
         await window.stickerSmith.stickers.fillEmptyEmojis({
