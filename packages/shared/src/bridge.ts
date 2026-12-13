@@ -47,6 +47,7 @@ export type AutoFillResult = FillEmptyEmojisInput & {
 
 export interface StickerSmithApi {
   review?: import("./review").ReviewApi;
+  onMenuCommand: (listener: (shortcut: string) => void) => () => void;
   settings: {
     getConfig: () => Promise<LibraryConfig>;
   };

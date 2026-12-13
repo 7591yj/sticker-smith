@@ -44,6 +44,25 @@ const stickerSmith: StickerSmithApi = {
       };
     },
   },
+  onMenuCommand(listener) {
+    const handle = (_event: unknown, shortcut: string) => {
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        (active.isContentEditable ||
+          active.matches("textarea,input:not([type=range])")) &&
+        ["a", "z", "shift+z"].includes(shortcut)
+      ) {
+        ipcRenderer.send("workspace.textEdit", shortcut);
+        return;
+      }
+      listener(shortcut);
+    };
+    ipcRenderer.on("workspace.command", handle);
+    return () => {
+      ipcRenderer.removeListener("workspace.command", handle);
+    };
+  },
   settings: {
     getConfig: () => ipcRenderer.invoke("settings.getConfig"),
   },
