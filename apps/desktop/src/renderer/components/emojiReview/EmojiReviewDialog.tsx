@@ -9,21 +9,33 @@ import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
+import ToggleButton from "@mui/material/ToggleButton";
+import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
 import { EmojiPickerDialog } from "../EmojiPickerDialog";
 import { FilePreview } from "../fileBrowser";
 import {
+  prefersManualReview,
+  preferManualReview,
   readAliases,
   readHistory,
   readLearning,
   rememberChoices,
 } from "./preferences";
+import { AgentSharing } from "./AgentSharing";
+import { canSharePreview } from "./agentRequest";
 import { ReviewPreferences } from "./ReviewPreferences";
 import { studyRanker } from "./study";
 import { createRanker, mergeSuggestions, packFavorites } from "./suggestions";
 import { useAgentSuggestions, usePersonalization } from "./usePersonalization";
 
-type Decision = { stickerId: string; emojis: string[]; bulk?: boolean };
+const modes = ["Local", "Agent-assisted", "Manual"] as const;
+type Decision = {
+  stickerId: string;
+  emojis: string[];
+  bulk?: boolean;
+  manual?: boolean;
+};
 type Step = { focus: string | undefined; decisions: Decision[] };
 const empty: string[] = [];
 
@@ -32,6 +44,8 @@ export default function EmojiReviewDialog({
   stickers,
   revision,
   allStickers = stickers,
+  selectedIds = empty,
+  startWithAgent = false,
   onClose,
   refreshDetails,
 }: {
@@ -39,17 +53,30 @@ export default function EmojiReviewDialog({
   stickers: StickerItem[];
   revision?: string;
   allStickers?: StickerItem[];
+  selectedIds?: string[];
+  startWithAgent?: boolean;
   onClose: () => void;
   refreshDetails: () => Promise<unknown>;
 }) {
+  const [mode, setMode] = useState<(typeof modes)[number]>(() =>
+    startWithAgent
+      ? "Agent-assisted"
+      : prefersManualReview()
+        ? "Manual"
+        : "Local",
+  );
+  const manual = mode === "Manual";
+  const assisted = mode === "Agent-assisted";
   const [learning, setLearning] = useState(() => readLearning(packId));
   const { examples, predictions, learned, status } = usePersonalization(
     packId,
     learning,
     allStickers,
     stickers,
+    manual,
   );
-  const agent = useAgentSuggestions(packId, revision);
+  const { connection, agent } = useAgentSuggestions(packId, revision);
+  const existingGrant = connection?.grants.find((g) => g.packId === packId);
   const [history, setHistory] = useState(readHistory);
   const [aliases, setAliases] = useState(() => readAliases(packId));
   const [steps, setSteps] = useState<Step[]>([]);
@@ -60,27 +87,38 @@ export default function EmojiReviewDialog({
   const [error, setError] = useState("");
 
   const items = useMemo(() => {
+    const untagged = stickers.filter((item) => !item.emojiList.length);
+    if (manual)
+      return untagged.map((sticker) => ({ sticker, suggestions: [] }));
     const baseline = createRanker(aliases, history);
     const rank = import.meta.env.DEV
       ? studyRanker(baseline, import.meta.env.VITE_EMOJI_STUDY)
       : baseline;
     const frequent = packFavorites(examples);
-    return stickers
-      .filter((item) => !item.emojiList.length)
-      .map((sticker) => ({
-        sticker,
-        suggestions:
-          import.meta.env.DEV && import.meta.env.VITE_EMOJI_STUDY
-            ? rank(sticker.originalFileName, sticker.relativePath)
-            : mergeSuggestions(
-                baseline(sticker.originalFileName),
-                agent.get(sticker.id),
-                predictions.get(sticker.id),
-                !!learned,
-                frequent,
-              ),
-      }));
-  }, [stickers, aliases, history, examples, agent, predictions, learned]);
+    return untagged.map((sticker) => ({
+      sticker,
+      suggestions:
+        import.meta.env.DEV && import.meta.env.VITE_EMOJI_STUDY
+          ? rank(sticker.originalFileName, sticker.relativePath)
+          : mergeSuggestions(
+              baseline(sticker.originalFileName),
+              assisted ? agent.get(sticker.id) : undefined,
+              predictions.get(sticker.id),
+              !!learned,
+              frequent,
+            ),
+    }));
+  }, [
+    stickers,
+    aliases,
+    history,
+    examples,
+    agent,
+    predictions,
+    learned,
+    manual,
+    assisted,
+  ]);
 
   const decisions = new Map(
     steps.flatMap((step) =>
@@ -92,8 +130,18 @@ export default function EmojiReviewDialog({
     items.find(({ sticker }) => sticker.id === focus) ?? pending[0];
   const sticker = current?.sticker;
   const selected = sticker && decisions.get(sticker.id);
+  const selectedSet = new Set(selectedIds);
+  const targets = pending
+    .map((item) => item.sticker)
+    .filter(
+      (item) =>
+        canSharePreview(item) &&
+        (selectedIds.length
+          ? selectedSet.has(item.id)
+          : item.id === sticker?.id),
+    );
   const fill = pending.flatMap(({ sticker, suggestions }) =>
-    suggestions.length
+    suggestions.length && !(assisted && agent.has(sticker.id))
       ? [{ stickerId: sticker.id, emojis: [suggestions[0].emoji], bulk: true }]
       : [],
   );
@@ -108,7 +156,7 @@ export default function EmojiReviewDialog({
     setPicking(undefined);
   }
   function choose(emojis: string[]) {
-    if (sticker) stage([{ stickerId: sticker.id, emojis }]);
+    if (sticker) stage([{ stickerId: sticker.id, emojis, manual }]);
   }
   function undo() {
     setFocus(steps.at(-1)?.focus);
@@ -125,12 +173,15 @@ export default function EmojiReviewDialog({
           emojis,
         })),
       });
-      rememberChoices(
-        details.stickers,
-        approved
-          .filter((choice) => !choice.bulk)
-          .map((choice) => choice.stickerId),
+      const learnable = approved.filter(
+        (choice) => !choice.bulk && !choice.manual,
       );
+      if (!manual && learnable.length) {
+        rememberChoices(
+          details.stickers,
+          learnable.map((choice) => choice.stickerId),
+        );
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save tags.");
       setSaving(false);
@@ -170,6 +221,51 @@ export default function EmojiReviewDialog({
       <DialogTitle>Review emoji</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
+          <ToggleButtonGroup
+            size="small"
+            fullWidth
+            exclusive
+            aria-label="Suggestion mode"
+            value={mode}
+            disabled={saving}
+          >
+            {modes.map((option) => (
+              <ToggleButton
+                key={option}
+                value={option}
+                onClick={() => {
+                  if (option !== "Agent-assisted")
+                    preferManualReview(option === "Manual");
+                  setMode(option);
+                }}
+              >
+                {option}
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+          {assisted ? (
+            connection && revision ? (
+              <AgentSharing
+                key={connection.connectionId}
+                {...{ connection, packId, revision, targets }}
+                disabled={saving}
+              />
+            ) : (
+              <Typography variant="body2">
+                Use Connect agent in the sidebar to connect a client that can
+                view images. No previews are shared.
+              </Typography>
+            )
+          ) : (
+            <Typography variant="caption" color="text.secondary">
+              {manual
+                ? "Choose emoji yourself. Suggestions and learning are paused."
+                : "Suggestions run on this device. No previews are sent by local review."}
+              {existingGrant &&
+                existingGrant.access !== "selected" &&
+                " This pack is also shared separately in Agent access."}
+            </Typography>
+          )}
           <Typography variant="body2" color="text.secondary" role="status">
             {pending.length} left · {approved.length} to save ·{" "}
             {stickers.length - items.length} already tagged
@@ -218,9 +314,11 @@ export default function EmojiReviewDialog({
                 />
               </Box>
               <Typography variant="body2">
-                {current.suggestions.length
-                  ? "Select a suggestion to accept and advance."
-                  : "No match. Choose emoji or skip this sticker."}
+                {manual
+                  ? "Choose emoji or skip this sticker."
+                  : current.suggestions.length
+                    ? "Select a suggestion to accept and advance."
+                    : "No match. Choose emoji or skip this sticker."}
               </Typography>
               <Stack direction="row" spacing={1}>
                 {current.suggestions.map(({ emoji, reason }) => (
@@ -250,12 +348,14 @@ export default function EmojiReviewDialog({
                 <Button onClick={() => choose([])} disabled={saving}>
                   Skip
                 </Button>
-                <Button
-                  disabled={!fill.length || saving}
-                  onClick={() => stage(fill)}
-                >
-                  Fill empty only ({fill.length})
-                </Button>
+                {!manual && (
+                  <Button
+                    disabled={!fill.length || saving}
+                    onClick={() => stage(fill)}
+                  >
+                    Fill empty only ({fill.length})
+                  </Button>
+                )}
               </Stack>
               {picking === sticker.id && (
                 <EmojiPickerDialog
@@ -275,10 +375,12 @@ export default function EmojiReviewDialog({
             </Typography>
           )}
           <Typography variant="caption" color="text.secondary">
-            Fill uses the first suggestion for each pending match in this view.
+            {!manual &&
+              "Fill stages the first local match for pending stickers. "}
+            {assisted && "Agent suggestions need individual review. "}
             Skipped stickers stay empty. You can undo until you save.
           </Typography>
-          {!saving && (
+          {!saving && !manual && (
             <ReviewPreferences
               {...{
                 packId,

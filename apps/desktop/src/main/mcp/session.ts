@@ -54,6 +54,13 @@ export class ReviewSession {
     this.revokeAll();
   }
 
+  revokeSelections() {
+    for (const grant of this.grants.values()) {
+      if (grant.access === "selected")
+        this.setAccess({ packId: grant.packId, access: "none" });
+    }
+  }
+
   revokeAll() {
     for (const packId of this.grants.keys())
       this.setAccess({ packId, access: "none" });
@@ -61,9 +68,40 @@ export class ReviewSession {
 
   setAccess(input: Grant) {
     const { packId, access } = input;
+    const previous = this.grants.get(packId);
+    if (access === "selected" && previous)
+      throw new ToolError(
+        "Stop the existing share before sharing a selection.",
+      );
     if (access === "none") this.grants.delete(packId);
     else if (!this.closed) this.grants.set(packId, { ...input });
-    this.draftChanged(packId);
+    if (access === "selected" || previous?.access === "selected") {
+      this.batches.delete(packId);
+      this.notify();
+    } else this.draftChanged(packId);
+  }
+
+  // One selection applies to one revision. Apply the same boundary to every
+  // MCP read and proposal, including metadata and mixed-ID batches.
+  visibleStickers(grant: Grant, details: StickerPackDetails) {
+    this.check(grant);
+    if (grant.access !== "selected") return details.stickers;
+    const ids = new Set(grant.stickerIds);
+    const visible = details.stickers.filter((s) => ids.has(s.id));
+    if (
+      grant.revision !== details.pack.updatedAt ||
+      visible.length !== ids.size ||
+      visible.some(
+        (s) =>
+          s.emojiList.length ||
+          !s.sha256 ||
+          (s.downloadState && s.downloadState !== "ready"),
+      )
+    ) {
+      this.setAccess({ packId: grant.packId, access: "none" });
+      throw new ToolError("Selection expired. Ask the creator to share again.");
+    }
+    return visible;
   }
 
   propose(grant: Grant, batch: Batch) {
@@ -88,8 +126,17 @@ export class ReviewSession {
     this.notify(packId);
   }
 
-  shared(packId: string) {
-    return this.grants.has(packId);
+  shared(packId: string, revision?: string) {
+    const grant = this.grants.get(packId);
+    if (
+      grant?.access === "selected" &&
+      revision !== undefined &&
+      grant.revision !== revision
+    ) {
+      this.setAccess({ packId, access: "none" });
+      return false;
+    }
+    return !!grant;
   }
 
   grant(packId: string) {

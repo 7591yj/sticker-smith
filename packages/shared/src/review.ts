@@ -1,11 +1,24 @@
 import { z } from "zod";
 import type { suggestionSchema } from "./schema/emojiPreferences";
-import { packIdSchema } from "./schema/base";
+import { packIdSchema, stickerIdSchema } from "./schema/base";
 
 export const accessSchema = z
   .object({
     packId: packIdSchema,
     access: z.enum(["none", "draft", "media", "suggest"]),
+  })
+  .strict();
+
+const selectionAccessSchema = z
+  .object({
+    packId: packIdSchema,
+    access: z.literal("selected"),
+    revision: z.string().min(1),
+    stickerIds: z
+      .array(stickerIdSchema)
+      .min(1)
+      .max(500)
+      .refine((ids) => new Set(ids).size === ids.length),
   })
   .strict();
 
@@ -20,7 +33,10 @@ export interface ReviewState {
     revision: string;
     suggestions: z.infer<typeof suggestionSchema>[];
   }[];
-  grants: z.infer<typeof accessSchema>[];
+  grants: (
+    | z.infer<typeof accessSchema>
+    | z.infer<typeof selectionAccessSchema>
+  )[];
   plans: {
     planId: string;
     packId: string;
@@ -59,7 +75,10 @@ export interface ReviewConnection extends ReviewState {
 export const connectionSchema = z
   .object({ connectionId: z.string().uuid() })
   .strict();
-export const shareSchema = accessSchema.extend(connectionSchema.shape);
+export const shareSchema = z.discriminatedUnion("access", [
+  accessSchema.extend(connectionSchema.shape),
+  selectionAccessSchema.extend(connectionSchema.shape),
+]);
 
 export interface ReviewApi {
   launchConfig: () => Promise<{ command: string; args: string[] }>;

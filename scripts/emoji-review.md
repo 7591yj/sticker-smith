@@ -18,14 +18,15 @@ defaults are `emoji-model/telegram.pt` and the `.venv` interpreter under
 Electron's user data directory. The helper uses the desktop FFmpeg resolver.
 No configuration is required for filename and repeated-emoji suggestions.
 
-Enable **Personalize this pack** in **Review emoji**, save individual choices,
+With **Local** selected in **Review emoji**, enable **Personalize this pack**, save individual choices,
 then reopen review. The helper runs separately, fitting a regularized linear
 classifier update in memory on each review. Each sticker has equal weight,
 divided over sampled frames and supported labels. Stills use one frame,
 animations use the midpoints of thirds, and probabilities are averaged per
 sticker. Only the saved examples that still match the pack participate.
 The original model stays unchanged. No weights, frames or features are
-written by the helper. Closing review, pausing or resetting cancels the job.
+written by the helper. Closing review or switching to Manual cancels the job. Pausing or resetting
+learning restarts local inference without the saved examples.
 If the helper is unavailable, review continues with local suggestions.
 For a local end-to-end fixture check with weights already installed, run
 `STICKER_SMITH_MODEL_TESTS=1 pnpm --dir apps/desktop test tests/personalize.test.ts`.
@@ -41,13 +42,16 @@ the output basenames and candidate emoji only. Restart between conditions.
 
 ```sh
 VITE_EMOJI_STUDY=manual pnpm dev
-pnpm dev
+STICKER_SMITH_EMOJI_MODEL=/nonexistent/telegram.pt pnpm dev
 predictions=$(swift scripts/emoji-vision.swift /path/to/pack/webm/*.webm) &&
   VITE_EMOJI_STUDY="$predictions" pnpm dev
 ```
 
-Open **Review emoji** in each session. Manual hides suggestions. Baseline
-uses the production ranker. Vision fills unused slots after baseline matches,
+Open **Review emoji** and select **Local** in each session. Keep agent
+sharing off. The manual study setting hides suggestions. The baseline study
+uses the production ranker without the optional model. To test the text
+baseline without the vision worker, point `STICKER_SMITH_EMOJI_MODEL` to
+a nonexistent path. Vision fills unused slots after baseline matches,
 with the same three-emoji cap. The Swift tool needs macOS, Swift and FFmpeg.
 It samples the midpoint of each third by frame index, averages confidence
 over three frames and matches labels to exact Unicode catalog names. Only the

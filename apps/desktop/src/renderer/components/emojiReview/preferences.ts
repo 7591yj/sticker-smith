@@ -6,6 +6,20 @@ import {
 } from "@sticker-smith/shared";
 import { filenameWords } from "./suggestions";
 
+const manualKey = "emoji-review.manual.v1";
+
+export function prefersManualReview() {
+  return read(manualKey) === true;
+}
+
+export function preferManualReview(manual: boolean) {
+  try {
+    localStorage.setItem(manualKey, JSON.stringify(manual));
+  } catch {
+    // The current review still honors the choice without persistence.
+  }
+}
+
 const historyKey = "emoji-review.history.v1";
 const aliasKey = (packId: string) => `emoji-review.aliases.v1.${packId}`;
 

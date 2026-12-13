@@ -65,9 +65,14 @@ still be read. Signing out clears the saved account secrets.
 
 After importing a folder, open **Review emoji** in the sticker toolbar. The
 queue follows the current search and filters and excludes tagged stickers.
+**Local** is the default. It uses on-device suggestions, including a compatible
+vision model if installed. **Manual** stops inference, hides suggestions and
+pauses learning in review. The app remembers your choice of Local or Manual.
+**Agent-assisted** is temporary and requires a separate sharing decision.
+
 Select a suggestion to accept it and advance, choose emoji manually, or skip.
-**Fill empty only** stages the first match for each remaining sticker with a
-suggestion. Use the dropdown to revisit a choice. **Undo** reverses one step,
+**Fill empty only** stages local matches and skips stickers with agent
+proposals in Agent-assisted mode. Use the dropdown to revisit a choice. **Undo** reverses one step,
 including a whole fill. **Save** writes all choices together and checks again
 that the stickers are empty. Discarding a review leaves tags untouched.
 
@@ -77,8 +82,8 @@ Learning is off by default. When enabled, it remembers up to 500 saved choices
 across packs in local app storage, using sticker IDs, filename words and emoji.
 Bulk suggestion fills, skips and discarded choices do not train it. Turning it
 off stops collection and use. **Clear history** removes learned choices and
-keeps aliases and approved tags. Preferences take effect immediately. Review
-does not upload media or require model weights.
+keeps aliases and approved tags. Preferences take effect immediately. Local
+review does not upload media or require model weights.
 
 **Personalize this pack** is a separate opt-in under **Pack aliases and
 learning**. It keeps up to 50 confirmed sticker IDs and their emoji on
@@ -96,23 +101,33 @@ experiment and the creator study still needed before considering downloads.
 
 Choose **Connect agent** in the sidebar and copy the MCP settings into a
 client that supports image results. Start the server in your client.
-In **Agent access**, enable **Emoji suggestions only** for the pack. This
-shares project metadata and PNG previews of converted stickers for this
-session. Your agent may send these images to its provider. This permission
-does not allow WebM reads, draft edits, imports or release requests.
+Connecting alone shares no stickers. Your agent may send images to its provider.
 
-Use **Copy emoji request** and paste it into your agent. The agent can call
-`inspect_project`, then `preview_stickers` with the pack ID, current revision
-and up to six sticker IDs. Each image contains up to three frames. It can
-call `suggest_emojis` with the same revision, a fresh request ID and up to 100
-`{stickerId, emojis}` entries for untagged stickers. Each entry contains one
-to three ranked emoji. Later batches can update earlier suggestions.
+1. Select stickers in the gallery and click **Ask agent for selected**. Only
+   untagged stickers with ready previews are eligible. You can also switch
+   **Review emoji** to **Agent-assisted**. With no selection, you can share
+   the current sticker.
+2. Check the client and selection, then click **Share previews and copy request**.
+   Paste the copied request into your agent. The agent can see the pack name,
+   selected sticker IDs and up to three preview frames per sticker. It cannot
+   read WebMs, inspect other stickers, edit the draft or request a release.
+3. Keep review open. Check each suggestion labeled **Agent**, accept, skip or
+   undo, then save. Only individually confirmed choices can train enabled
+   local learning. Unaccepted proposals are never saved.
+4. **Stop sharing**, switching out of Agent-assisted, closing the dialog or
+   disconnecting ends selection access. A changed draft invalidates it. Images
+   already received by an agent cannot be recalled.
 
-Keep the agent connected and open **Review emoji**. Check suggestions labeled
-**Agent**, accept, skip or undo, then save. Proposals are session-only and
-bound to the current draft revision. Changing access or disconnecting removes
-pending proposals. Individual picks you save can train local personalization
-if enabled. Offline personalization itself makes no requests to an agent.
+For a whole pack, **Agent access → Emoji suggestions only** separately permits
+all sticker previews and metadata for the session. Use **Copy emoji request**
+and check the results in **Review emoji → Agent-assisted**. Whole-pack grants
+remain active when you switch review modes. Stop any existing pack share
+before granting access to a smaller selection.
+
+The MCP client calls `inspect_project`, then `preview_stickers` with the
+pack ID, revision and up to six allowed sticker IDs. It can call
+`suggest_emojis` with that revision, a fresh request ID and up to 100
+`{stickerId, emojis}` entries of one to three ranked emoji per sticker.
 
 ## Local MCP draft preparation
 

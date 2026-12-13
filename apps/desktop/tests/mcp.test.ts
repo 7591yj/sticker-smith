@@ -673,3 +673,102 @@ mediaTest(
     expect((await preview()).isError).toBe(true);
   },
 );
+
+mediaTest(
+  "limits MCP metadata, previews and proposals to the granted selection and revision",
+  async () => {
+    const { library, packId, session, client, call, generate, converter } =
+      await fixture();
+    const files = ["private", "allowed", "other"].map((name) =>
+      generate(name + ".webm", "-t", "0.2", "-c:v", "libvpx-vp9"),
+    );
+    const { imported } = await library.importFiles(packId, files);
+    await converter.convert({ packId, stickerIds: imported.map((s) => s.id) });
+    const [privateId, id, otherId] = imported.map((s) => s.id);
+    const { pack } = await library.setStickerEmojis({
+      packId,
+      stickerId: privateId,
+      emojis: ["😺"],
+    });
+    const revision = pack.updatedAt;
+    const grant = {
+      packId,
+      access: "selected" as const,
+      revision,
+      stickerIds: [id],
+    };
+    session.setAccess(grant);
+    expect(await call("list_projects")).toMatchObject([{ packId, revision }]);
+    const preview = (...stickerIds: string[]) =>
+      client.callTool({
+        name: "preview_stickers",
+        arguments: { packId, revision, stickerIds },
+      });
+    expect(await call("inspect_project", { packId })).toMatchObject({
+      coverId: null,
+      stickers: [{ stickerId: id, order: 0, emojis: [], state: "ready" }],
+    });
+    expect((await preview(id)).content).toMatchObject([
+      { type: "text" },
+      { type: "image", mimeType: "image/png" },
+    ]);
+    for (const ids of [[privateId], [otherId], [id, otherId]]) {
+      const response = await preview(...ids);
+      expect(response.isError).toBe(true);
+      expect(response.content).toEqual([
+        expect.objectContaining({ type: "text" }),
+      ]);
+    }
+    await expect(call("read_media", { packId, stickerId: id })).rejects.toThrow(
+      /permission/,
+    );
+    await expect(call("validate_draft", { packId, revision })).rejects.toThrow(
+      /only/,
+    );
+    await expect(
+      call("set_emojis", {
+        packId,
+        revision,
+        requestId: "edit",
+        stickerIds: [id],
+        emojis: tags,
+      }),
+    ).rejects.toThrow(/only/);
+    const request = {
+      packId,
+      revision,
+      requestId: "propose",
+      suggestions: [{ stickerId: id, emojis: ["🤩"] }],
+    };
+    await expect(
+      call("suggest_emojis", {
+        ...request,
+        requestId: "mixed",
+        suggestions: [
+          ...request.suggestions,
+          { stickerId: otherId, emojis: ["😊"] },
+        ],
+      }),
+    ).rejects.toThrow(/untagged/);
+    expect(session.state().emojiSuggestions).toEqual([]);
+    expect(await call("suggest_emojis", request)).toEqual({
+      proposed: 1,
+      revision,
+    });
+    expect(
+      (await library.getPack(packId)).stickers.find((s) => s.id === id)
+        ?.emojiList,
+    ).toEqual([]);
+    session.revokeSelections();
+    expect(session.state().emojiSuggestions).toEqual([]);
+    expect((await preview(id)).isError).toBe(true);
+    session.setAccess(grant);
+    await library.setStickerEmojis({ packId, stickerId: id, emojis: ["😉"] });
+    expect((await preview(id)).isError).toBe(true);
+    expect(session.shared(packId)).toBe(false);
+    session.setAccess(grant);
+    expect(await call("list_projects")).toEqual([]);
+    expect(session.shared(packId)).toBe(false);
+    await expect(call("inspect_project", { packId })).rejects.toThrow(/access/);
+  },
+);

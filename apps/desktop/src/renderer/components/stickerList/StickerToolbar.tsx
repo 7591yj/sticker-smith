@@ -41,6 +41,8 @@ export function StickerToolbarNotice({ message }: { message: string }) {
 
 export function StickerToolbar({
   onReview,
+  askCount,
+  onAsk,
   filter,
   setFilter,
   query,
@@ -56,6 +58,8 @@ export function StickerToolbar({
   setSelectionAnchorId,
 }: {
   onReview: () => void;
+  askCount: number;
+  onAsk: () => void;
   filter: StickerFilter;
   setFilter: (filter: StickerFilter) => void;
   query: string;
@@ -95,6 +99,11 @@ export function StickerToolbar({
       <Button size="small" variant="outlined" onClick={onReview}>
         Review emoji
       </Button>
+      {askCount > 0 && (
+        <Button size="small" onClick={onAsk}>
+          Ask agent for selected ({askCount})
+        </Button>
+      )}
       <Box
         sx={{
           display: "flex",

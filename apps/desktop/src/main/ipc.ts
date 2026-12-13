@@ -377,9 +377,18 @@ function registerReview() {
     const connection = host.active(connectionId);
     if (connection.attached) connection.close();
   });
-  safeHandle("review.setAccess", (_event, input: unknown) => {
+  const reviewWindows = new WeakSet<IpcMainInvokeEvent["sender"]>();
+  safeHandle("review.setAccess", ({ sender }, input: unknown) => {
     const { connectionId, ...grant } = shareSchema.parse(input);
-    host.active(connectionId).session.setAccess(grant);
+    const { session } = host.active(connectionId);
+    // A reload or renderer crash can bypass the dialog's unmount cleanup.
+    if (grant.access === "selected" && !reviewWindows.has(sender)) {
+      reviewWindows.add(sender);
+      sender.on("did-start-loading", host.revokeSelections);
+      sender.on("render-process-gone", host.revokeSelections);
+      sender.once("destroyed", host.revokeSelections);
+    }
+    session.setAccess(grant);
   });
   safeHandle("review.inspect", (_event, input: unknown) =>
     host.active().session.inspect(planSchema.parse(input).planId),

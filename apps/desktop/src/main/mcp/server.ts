@@ -99,7 +99,10 @@ export function createDraftServer(
   ) {
     return result(async () => {
       const grant = session.grant(input.packId);
-      if (grant.access === "suggest" && name !== "suggest_emojis")
+      if (
+        (grant.access === "suggest" || grant.access === "selected") &&
+        name !== "suggest_emojis"
+      )
         throw new ToolError("This project allows emoji suggestions only.");
       const key = JSON.stringify([name, input]);
       const cached = requests.get(input.requestId);
@@ -129,7 +132,7 @@ export function createDraftServer(
     () =>
       result(async () =>
         (await library.listPacks())
-          .filter((p) => session.shared(p.id))
+          .filter((p) => session.shared(p.id, p.updatedAt))
           .map((p) => ({
             packId: p.id,
             name: p.name,
@@ -148,17 +151,19 @@ export function createDraftServer(
     ({ packId }) =>
       result(async () => {
         const grant = session.grant(packId);
-        const { pack, stickers } = await library.getPack(packId);
-        session.check(grant);
+        const details = await library.getPack(packId);
+        const { pack } = details;
+        const stickers = session.visibleStickers(grant, details);
         return {
           name: pack.name,
           source: pack.source,
-          shortName: pack.telegramShortName,
+          shortName:
+            grant.access === "selected" ? undefined : pack.telegramShortName,
           revision: pack.updatedAt,
-          coverId: pack.iconStickerId,
-          stickers: stickers.map((s) => ({
+          coverId: grant.access === "selected" ? null : pack.iconStickerId,
+          stickers: stickers.map((s, index) => ({
             stickerId: s.id,
-            order: s.order,
+            order: grant.access === "selected" ? index : s.order,
             emojis: s.emojiList,
             state: s.downloadState ?? "ready",
           })),
@@ -172,11 +177,15 @@ export function createDraftServer(
     preview?: { revision: string },
   ) {
     session.check(grant);
-    if (grant.access !== "media" && !(preview && grant.access === "suggest"))
+    if (
+      grant.access !== "media" &&
+      !(preview && (grant.access === "suggest" || grant.access === "selected"))
+    )
       throw new ToolError("Media permission required in Sticker Smith.");
     const details = await library.getPack(grant.packId);
+    const visible = session.visibleStickers(grant, details);
     if (preview) guard(grant, preview.revision)(details.pack.updatedAt);
-    const item = details.stickers.find((s) => s.id === stickerId);
+    const item = visible.find((s) => s.id === stickerId);
     if (!item?.sha256 || (item.downloadState && item.downloadState !== "ready"))
       throw Error();
     const root = await fs.realpath(details.pack.rootPath);
@@ -237,6 +246,8 @@ export function createDraftServer(
           content.push(await previewStrip(output, backend));
           session.check(grant);
         }
+        if (grant.access === "selected")
+          session.visibleStickers(grant, await library.getPack(packId));
         return { content };
       } catch (error) {
         return failure(error);
@@ -258,9 +269,10 @@ export function createDraftServer(
       once("suggest_emojis", input, async (grant, check) => {
         const { packId, revision, suggestions } = input;
         const details = await library.getPack(packId);
+        const visible = session.visibleStickers(grant, details);
         check(details.pack.updatedAt);
         const empty = new Set(
-          details.stickers.filter((s) => !s.emojiList.length).map((s) => s.id),
+          visible.filter((s) => !s.emojiList.length).map((s) => s.id),
         );
         for (const item of suggestions) {
           if (!empty.delete(item.stickerId))
@@ -385,6 +397,10 @@ export function createDraftServer(
   );
 
   async function validate(input: z.infer<typeof release>, grant: Grant) {
+    if (grant.access === "selected")
+      throw new ToolError(
+        "This project allows selected emoji suggestions only.",
+      );
     const check = guard(grant, input.revision);
     const details = await library.getPack(input.packId);
     const { pack } = details;

@@ -25,14 +25,24 @@ export function useAgentSuggestions(packId: string, revision?: string) {
       unsubscribe();
     };
   }, [revision]);
-  return useMemo(() => {
+  const agent = useMemo(() => {
+    const grant = connection?.grants.find((g) => g.packId === packId);
     const batch = connection?.emojiSuggestions?.find(
       (b) => b.packId === packId && b.revision === revision,
     );
     return new Map(
-      batch?.suggestions.map((item) => [item.stickerId, item.emojis]),
+      batch?.suggestions
+        .filter(
+          (item) =>
+            grant &&
+            (grant.access !== "selected" ||
+              (grant.revision === revision &&
+                grant.stickerIds.includes(item.stickerId))),
+        )
+        .map((item) => [item.stickerId, item.emojis]),
     );
   }, [connection, packId, revision]);
+  return { connection, agent };
 }
 
 export function usePersonalization(
@@ -40,22 +50,20 @@ export function usePersonalization(
   learning: ReturnType<typeof readLearning>,
   allStickers: StickerItem[],
   visible: StickerItem[],
+  manual: boolean,
 ) {
   const examples = useMemo(
-    () => currentExamples(learning, allStickers),
-    [learning, allStickers],
+    () => (manual ? [] : currentExamples(learning, allStickers)),
+    [learning, allStickers, manual],
   );
   const input = useMemo(() => {
-    if (
-      !learning.enabled ||
-      (import.meta.env.DEV && import.meta.env.VITE_EMOJI_STUDY)
-    )
+    if (manual || (import.meta.env.DEV && import.meta.env.VITE_EMOJI_STUDY))
       return;
     const targetIds = visible
       .filter((s) => !s.emojiList.length)
       .map((s) => s.id);
     if (targetIds.length) return { packId, examples, targetIds };
-  }, [learning.enabled, visible, examples, packId]);
+  }, [manual, visible, examples, packId]);
   const [response, setResponse] = useState<{
     input: PersonalizeInput;
     result: EmojiPredictions | null;
@@ -98,7 +106,7 @@ export function usePersonalization(
     if (active.failed)
       return "Local vision unavailable. Using saved choices and filenames.";
     if (!active.result)
-      return "Using saved choices and filenames. No local model loaded.";
+      return "Using local text suggestions. No vision model loaded.";
     if (!learned) return "Local vision is using the original model.";
     return `Local vision · ${learned} saved ${learned === 1 ? "example" : "examples"}.`;
   }

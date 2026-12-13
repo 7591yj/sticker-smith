@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react
 import Box from "@mui/material/Box";
 import type { StickerItem, StickerPackDetails } from "@sticker-smith/shared";
 import { appTokens } from "../../theme/appTokens";
+import { canSharePreview } from "./emojiReview/agentRequest";
 import { StickerBrowser } from "./stickerList/StickerBrowser";
 
 const EmojiReviewDialog = lazy(() => import("./emojiReview/EmojiReviewDialog"));
@@ -55,7 +56,11 @@ export function StickerList({
   refreshDetails,
   refreshPacks,
 }: Props) {
-  const [reviewPack, setReviewPack] = useState<string | null>(null);
+  const [review, setReview] = useState<{
+    packId: string;
+    selectedIds: string[];
+    selectionOnly: boolean;
+  }>();
   const data = useStickerData(stickers, iconStickerId);
   const [contextMenu, setContextMenu] = useState<StickerContextMenuState>(null);
   const [emojiEditStickerIds, setEmojiEditStickerIds] = useState<
@@ -84,6 +89,15 @@ export function StickerList({
         .filter((sticker): sticker is StickerItem => sticker !== undefined),
     [data.stickerById, selection.selectedStickerIds],
   );
+  const shareable = useMemo(
+    () => selectedStickers.filter(canSharePreview).map((s) => s.id),
+    [selectedStickers],
+  );
+  const reviewStickers = useMemo(() => {
+    if (!review?.selectionOnly) return visibleStickers;
+    const ids = new Set(review.selectedIds);
+    return visibleStickers.filter((s) => ids.has(s.id));
+  }, [review, visibleStickers]);
   const filterCounts = useMemo(
     () => summarizeFilterCounts(data.sortedStickers),
     [data.sortedStickers],
@@ -92,7 +106,7 @@ export function StickerList({
 
   useEffect(() => {
     setContextMenu(null);
-    setReviewPack(null);
+    setReview(undefined);
   }, [packId]);
 
   useStickerKeyboardShortcuts({
@@ -143,7 +157,17 @@ export function StickerList({
           <StickerToolbarNotice message={toolbarNotice} />
         ) : (
           <StickerToolbar
-            onReview={() => setReviewPack(packId)}
+            onReview={() =>
+              setReview({
+                packId,
+                selectedIds: selection.selectedStickerIds,
+                selectionOnly: false,
+              })
+            }
+            askCount={shareable.length}
+            onAsk={() =>
+              setReview({ packId, selectedIds: shareable, selectionOnly: true })
+            }
             filter={filter}
             setFilter={setFilter}
             query={query}
@@ -213,15 +237,17 @@ export function StickerList({
         onClose={() => setDeleteStickerIds(null)}
         onConfirm={handleDeleteConfirm}
       />
-      {reviewPack === packId && (
+      {review?.packId === packId && (
         <Suspense fallback={null}>
           <EmojiReviewDialog
             packId={packId}
             revision={revision}
             allStickers={stickers}
-            stickers={visibleStickers}
+            stickers={reviewStickers}
+            selectedIds={review.selectedIds}
+            startWithAgent={review.selectionOnly}
             refreshDetails={refreshDetails}
-            onClose={() => setReviewPack(null)}
+            onClose={() => setReview(undefined)}
           />
         </Suspense>
       )}

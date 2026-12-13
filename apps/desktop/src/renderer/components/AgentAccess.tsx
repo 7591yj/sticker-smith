@@ -21,6 +21,7 @@ import type {
   ReviewState,
   StickerPack,
 } from "@sticker-smith/shared";
+import { emojiRequest } from "./emojiReview/agentRequest";
 import { toFileUrl } from "../utils/fileUrl";
 
 type Plan = ReviewState["plans"][number];
@@ -379,7 +380,12 @@ function ConnectedAgent({
               )}
               {packs.map((pack) => {
                 const grant = state.grants.find((g) => g.packId === pack.id);
-                const set = (access: ReviewState["grants"][number]["access"]) =>
+                const set = (
+                  access: Exclude<
+                    ReviewState["grants"][number]["access"],
+                    "selected"
+                  >,
+                ) =>
                   run(() =>
                     api.setAccess({
                       connectionId: state.connectionId,
@@ -387,6 +393,19 @@ function ConnectedAgent({
                       access,
                     }),
                   );
+                if (grant?.access === "selected") {
+                  return (
+                    <Box key={pack.id}>
+                      <Typography variant="body2">
+                        <bdi>{pack.name}</bdi> · {grant.stickerIds.length}{" "}
+                        selected previews
+                      </Typography>
+                      <Button size="small" onClick={() => set("none")}>
+                        Stop sharing
+                      </Button>
+                    </Box>
+                  );
+                }
                 return (
                   <Box key={pack.id}>
                     <Typography variant="body2" fontWeight={600}>
@@ -415,7 +434,7 @@ function ConnectedAgent({
                             }
                           />
                         }
-                        label="Emoji suggestions only · share image previews"
+                        label="Emoji suggestions only · share all pack previews"
                       />
                     )}
                     {grant && grant.access !== "suggest" && (
@@ -440,7 +459,7 @@ function ConnectedAgent({
                           onClick={() =>
                             run(async () => {
                               await navigator.clipboard.writeText(
-                                `Use Sticker Smith MCP to inspect project ${JSON.stringify(pack.id)}. For untagged, ready stickers, call preview_stickers in batches of up to six. Match the expression, action or reaction to up to three ranked emoji per sticker. Skip uncertain matches. Use suggest_emojis with the current revision and a new requestId per batch. Leave all saved tags and draft data untouched. Do not call set_emojis or prepare_release.`,
+                                emojiRequest(pack.id),
                               );
                               setCopied(pack.id);
                             })

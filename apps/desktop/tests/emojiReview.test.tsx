@@ -8,9 +8,11 @@ import {
   type StickerSmithApi,
   type ReviewConnection,
   type ReviewApi,
+  shareSchema,
   type FillEmptyEmojisInput,
 } from "@sticker-smith/shared";
 import prompts from "../../../scripts/tinyclip/prompts.json";
+import { StickerList } from "../src/renderer/components/StickerList";
 import EmojiReviewDialog from "../src/renderer/components/emojiReview/EmojiReviewDialog";
 import { studyRanker } from "../src/renderer/components/emojiReview/study";
 import {
@@ -45,7 +47,7 @@ function sticker(id: string, emojiList: string[] = []): StickerItem {
     relativePath: "generated.webm",
     absolutePath: "/tmp/generated.webm",
     sizeBytes: 20,
-    sha256: null,
+    sha256: "fixture",
     importedAt: "",
     updatedAt: "",
   };
@@ -103,9 +105,13 @@ function review({
     .fn<StickerSmithApi["stickers"]["personalize"]>()
     .mockResolvedValue(null),
   agent,
+  selectedIds,
+  startWithAgent,
 }: {
+  selectedIds?: string[];
+  startWithAgent?: boolean;
   personalize?: StickerSmithApi["stickers"]["personalize"];
-  agent?: Pick<ReviewApi, "state" | "subscribe">;
+  agent?: Pick<ReviewApi, "state" | "subscribe" | "setAccess">;
 } = {}) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const stickers = [
@@ -137,6 +143,8 @@ function review({
       <EmojiReviewDialog
         packId="pack"
         revision="current"
+        selectedIds={selectedIds}
+        startWithAgent={startWithAgent}
         stickers={stickers}
         onClose={onClose}
         refreshDetails={refreshDetails}
@@ -351,7 +359,11 @@ it("trains only after successful individual saves and leaves skipped, bulk and u
     .mockResolvedValue(null);
   const { click, fillEmptyEmojis, unmount } = review({ personalize });
   try {
-    expect(personalize).not.toHaveBeenCalled();
+    expect(personalize).toHaveBeenCalledExactlyOnceWith({
+      packId: "pack",
+      examples: [],
+      targetIds: ["happy", "angry", "wave", "love"],
+    });
     await act(async () =>
       document
         .querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]
@@ -427,7 +439,7 @@ it("keeps saved decisions separate from arriving pack and agent suggestions and 
     connectionId: "id",
     attached: true,
     plans: [],
-    grants: [],
+    grants: [{ packId: "pack", access: "suggest" }],
     emojiSuggestions: [
       {
         packId: "pack",
@@ -447,6 +459,7 @@ it("keeps saved decisions separate from arriving pack and agent suggestions and 
   });
   const { click, fillEmptyEmojis, unmount } = review({
     agent: {
+      setAccess: vi.fn(),
       state: async () => connection,
       subscribe: (fn) => {
         notify = fn;
@@ -461,6 +474,8 @@ it("keeps saved decisions separate from arriving pack and agent suggestions and 
   try {
     await click("😄");
     expect(document.body.textContent).toContain("🍌Pack vision");
+    expect(document.body.textContent).not.toContain("🍓Agent");
+    await click("Agent-assisted");
     expect(document.body.textContent).toContain("🍓Agent");
     expect(document.body.textContent).not.toContain("🥳Agent");
     expect(fillEmptyEmojis).not.toHaveBeenCalled();
@@ -475,5 +490,229 @@ it("keeps saved decisions separate from arriving pack and agent suggestions and 
     ]);
   } finally {
     unmount();
+  }
+});
+
+it("validates explicit selection grants without falling back to whole-pack access", () => {
+  const share = {
+    connectionId: crypto.randomUUID(),
+    packId: "pack",
+    access: "selected",
+    revision: "current",
+    stickerIds: ["one"],
+  };
+  expect(shareSchema.parse(share)).toEqual(share);
+  for (const change of [
+    { stickerIds: [] },
+    { stickerIds: ["one", "one"] },
+    { revision: "" },
+    { access: "suggest" },
+  ]) {
+    expect(shareSchema.safeParse({ ...share, ...change }).success).toBe(false);
+  }
+});
+
+it("manual pauses suggestions, cancels inference and suppresses learning at save", async () => {
+  storeHistory({ enabled: true, examples: [] });
+  storeLearning("pack", { enabled: true, examples: [] });
+  const personalize = vi
+    .fn<StickerSmithApi["stickers"]["personalize"]>()
+    .mockResolvedValue(null);
+  const { click, unmount } = review({ personalize });
+  try {
+    await click("😄");
+    await click("Manual");
+    expect(personalize).toHaveBeenLastCalledWith(null);
+    expect(document.body.textContent).not.toContain("😠Filename");
+    expect(document.body.textContent).not.toContain("Fill empty");
+    expect(document.body.textContent).toContain("Choose emoji");
+    await click("Save (1)");
+    expect(readHistory().examples).toEqual([]);
+    expect(readLearning("pack").examples).toEqual([]);
+  } finally {
+    unmount();
+  }
+});
+
+function connected() {
+  let changed = () => {};
+  const connection: ReviewConnection = {
+    client: "Test agent",
+    connectionId: crypto.randomUUID(),
+    attached: true,
+    plans: [],
+    grants: [],
+  };
+  const agent = {
+    state: async () => structuredClone(connection),
+    subscribe: (listener: () => void) => {
+      changed = listener;
+      return () => {};
+    },
+    setAccess: vi.fn<ReviewApi["setAccess"]>(async (input) => {
+      const { connectionId, ...grant } = shareSchema.parse(input);
+      expect(connectionId).toBe(connection.connectionId);
+      connection.grants = grant.access === "none" ? [] : [grant];
+      if (grant.access === "none") connection.emojiSuggestions = [];
+      changed();
+    }),
+  };
+  return { agent, connection, changed: () => changed() };
+}
+
+it("requires explicit preview consent and keeps agent choices out of bulk fill", async () => {
+  const { agent, connection, changed } = connected();
+  const writeText = vi.fn(async (_text: string) => {});
+  vi.stubGlobal("navigator", { clipboard: { writeText }, userAgent: "test" });
+  const { click, unmount, fillEmptyEmojis } = review({
+    agent,
+    selectedIds: ["angry", "happy", "manual"],
+    startWithAgent: true,
+  });
+  try {
+    await act(async () => {});
+    expect(agent.setAccess).not.toHaveBeenCalled();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Test agent");
+    await click("Share 2 previews");
+    expect(agent.setAccess).toHaveBeenCalledExactlyOnceWith({
+      packId: "pack",
+      access: "selected",
+      stickerIds: ["happy", "angry"],
+      connectionId: connection.connectionId,
+      revision: "current",
+    });
+    expect(writeText.mock.calls[0][0]).toContain('["happy","angry"]');
+    expect(writeText.mock.calls[0][0]).not.toContain("wave");
+    connection.emojiSuggestions = [
+      {
+        packId: "pack",
+        revision: "current",
+        suggestions: [{ stickerId: "happy", emojis: ["🍓"] }],
+      },
+    ];
+    await act(async () => changed());
+    expect(document.body.textContent).toContain("🍓Agent");
+    await click("Fill empty only (3)");
+    expect(document.querySelector("select")?.value).toBe("happy");
+    await click("Undo");
+    await click("🍓");
+    await click("Local");
+    expect(agent.setAccess).toHaveBeenLastCalledWith({
+      packId: "pack",
+      connectionId: connection.connectionId,
+      access: "none",
+    });
+    expect(fillEmptyEmojis).not.toHaveBeenCalled();
+    await click("Save (1)");
+    expect(fillEmptyEmojis).toHaveBeenCalledWith({
+      packId: "pack",
+      assignments: [{ stickerId: "happy", emojis: ["🍓"] }],
+    });
+  } finally {
+    unmount();
+  }
+});
+
+it("sharing the current sticker ends on close even when the clipboard fails", async () => {
+  const { agent, connection } = connected();
+  const { click, unmount } = review({ agent });
+  try {
+    await click("Agent-assisted");
+    expect(agent.setAccess).not.toHaveBeenCalled();
+    await click("Share 1 preview");
+    expect(connection.grants).toEqual([
+      {
+        packId: "pack",
+        access: "selected",
+        revision: "current",
+        stickerIds: ["happy"],
+      },
+    ]);
+    expect(document.body.textContent).toContain("Could not copy");
+  } finally {
+    unmount();
+  }
+  expect(connection.grants).toEqual([]);
+});
+
+it("remembers manual review without running the model, and never remembers agent mode", async () => {
+  const personalize = vi
+    .fn<StickerSmithApi["stickers"]["personalize"]>()
+    .mockResolvedValue(null);
+  const first = review({ personalize });
+  await first.click("Manual");
+  first.unmount();
+  personalize.mockClear();
+  const second = review({ personalize });
+  expect(personalize).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain(
+    "Suggestions and learning are paused",
+  );
+  await second.click("Local");
+  await second.click("Agent-assisted");
+  second.unmount();
+  const next = review({ personalize });
+  try {
+    expect(document.querySelector('[aria-pressed="true"]')?.textContent).toBe(
+      "Local",
+    );
+  } finally {
+    next.unmount();
+  }
+});
+
+it("opens the selected review queue with only ready, untagged stickers and no automatic share", async () => {
+  const { agent } = connected();
+  const personalize = vi
+    .fn<StickerSmithApi["stickers"]["personalize"]>()
+    .mockResolvedValue(null);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("stickerSmith", { review: agent, stickers: { personalize } });
+  const container = document.createElement("div");
+  const list = createRoot(container);
+  const stickers = [
+    sticker("happy"),
+    sticker("wave"),
+    sticker("tagged", ["🫡"]),
+    { ...sticker("missing"), sha256: null },
+  ];
+  try {
+    await act(async () =>
+      list.render(
+        <StickerList
+          packId="pack"
+          stickers={stickers}
+          iconStickerId={null}
+          revision="current"
+          refreshDetails={vi.fn()}
+          refreshPacks={vi.fn()}
+        />,
+      ),
+    );
+    expect(container.textContent).not.toContain("Ask agent for selected");
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Select All"]')!
+        .click(),
+    );
+    const ask = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Ask agent for selected (2)",
+    );
+    expect(ask).toBeDefined();
+    await act(async () => ask!.click());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Share 2 previews",
+    );
+    expect(
+      [...document.querySelectorAll("select option")].map((o) =>
+        o.getAttribute("value"),
+      ),
+    ).toEqual(["happy", "wave"]);
+    expect(agent.setAccess).not.toHaveBeenCalled();
+  } finally {
+    act(() => {
+      list.unmount();
+    });
   }
 });

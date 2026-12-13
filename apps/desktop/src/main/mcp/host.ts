@@ -98,6 +98,7 @@ export function createReviewHost(
       } satisfies ReviewConnection;
     },
     shared: (packId: string) => current?.session.shared(packId),
+    revokeSelections: () => current?.session.revokeSelections(),
     revokeAll: () => current?.session.revokeAll(),
     close: () => current?.close(),
   };
