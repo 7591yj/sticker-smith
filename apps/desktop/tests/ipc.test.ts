@@ -81,7 +81,11 @@ const hoisted = vi.hoisted(() => {
 });
 
 vi.mock("electron", () => ({
-  app: { isPackaged: false, getAppPath: () => "/test/desktop" },
+  app: {
+    isPackaged: false,
+    getAppPath: () => "/test/desktop",
+    commandLine: { hasSwitch: () => false },
+  },
   BrowserWindow: {
     getAllWindows: hoisted.getAllWindowsMock,
     fromWebContents: hoisted.fromWebContentsMock,
