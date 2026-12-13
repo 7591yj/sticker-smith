@@ -44,8 +44,8 @@ function selection(
   });
 }
 
-export async function autoFill(
-  library: Pick<LibraryService, "getPack" | "fillEmptyEmojis">,
+export async function suggestEmoji(
+  library: Pick<LibraryService, "getPack">,
   input: AutoFillInput,
   signal: AbortSignal,
   progress: (completed: number) => void,
@@ -127,7 +127,18 @@ export async function autoFill(
         result.assignments.push({ stickerId: item.id, emojis });
     }
   }
-  signal.throwIfAborted();
+  checkRevision(input, (await library.getPack(packId)).pack.updatedAt, signal);
+  return result;
+}
+
+export async function autoFill(
+  library: Pick<LibraryService, "getPack" | "fillEmptyEmojis">,
+  input: AutoFillInput,
+  signal: AbortSignal,
+  progress: (completed: number) => void,
+) {
+  const result = await suggestEmoji(library, input, signal, progress);
+  const { packId } = input;
   if (result.assignments.length) {
     await library.fillEmptyEmojis(
       { packId, assignments: result.assignments },

@@ -49,7 +49,7 @@ import { createBroadcastEmitter } from "./ipc/eventBus";
 import { ConverterService } from "./services/converter/service";
 import { LibraryService } from "./services/library/service";
 import { createPersonalizer } from "./services/personalize";
-import { autoFill } from "./services/autoFill";
+import { autoFill, suggestEmoji } from "./services/autoFill";
 import { SettingsService } from "./services/settingsService";
 import { ShellService } from "./services/shellService";
 import { TelegramSecretsService } from "./services/telegram/secrets/service";
@@ -356,7 +356,7 @@ function registerStickerIpc() {
     const job = fills.get(sender);
     if (job?.jobId === autoFillIdSchema.parse(id)) job.controller.abort();
   });
-  safeHandle("stickers.autoFill", async ({ sender }, input: unknown) => {
+  const run = (operation: typeof autoFill) => async ({ sender }: IpcMainInvokeEvent, input: unknown) => {
     const request = autoFillSchema.parse(input);
     if (fills.has(sender)) throw Error("An emoji fill is already running.");
     const { jobId } = request;
@@ -367,7 +367,7 @@ function registerStickerIpc() {
     sender.once("did-start-loading", cancel);
     sender.once("render-process-gone", cancel);
     try {
-      return await autoFill(libraryService, request, controller.signal, (completed) => {
+      return await operation(libraryService, request, controller.signal, (completed) => {
         if (!controller.signal.aborted) sender.send("stickers.autoFillProgress", jobId, completed);
       });
     } catch (error) {
@@ -379,7 +379,9 @@ function registerStickerIpc() {
       sender.off("did-start-loading", cancel);
       sender.off("render-process-gone", cancel);
     }
-  });
+  };
+  safeHandle("stickers.autoFill", run(autoFill));
+  safeHandle("stickers.suggestEmoji", run(suggestEmoji));
   const personalize = createPersonalizer(libraryService);
   safeHandle("stickers.personalize", (_event, input: unknown) =>
     personalize(personalizeSchema.nullable().parse(input)),

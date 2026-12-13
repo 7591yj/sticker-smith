@@ -156,6 +156,7 @@ const stickerSmith: StickerSmithApi = {
     setEmojis: (input: SetStickerEmojisInput): Promise<StickerPackDetails> =>
       ipcRenderer.invoke("stickers.setEmojis", input),
     personalize: (input) => ipcRenderer.invoke("stickers.personalize", input),
+    suggestEmoji: (input) => ipcRenderer.invoke("stickers.suggestEmoji", input),
     autoFill: (input) => ipcRenderer.invoke("stickers.autoFill", input),
     cancelAutoFill: (jobId) => ipcRenderer.invoke("stickers.cancelAutoFill", jobId),
     onAutoFillProgress: (listener) => {

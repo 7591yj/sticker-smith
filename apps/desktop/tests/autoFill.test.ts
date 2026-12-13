@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { autoFillSchema } from "@sticker-smith/shared";
 import { createTestLibrary, mediaTest } from "./testLibrary";
 import { ConverterService } from "../src/main/services/converter/service";
-import { autoFill } from "../src/main/services/autoFill";
+import { autoFill, suggestEmoji } from "../src/main/services/autoFill";
 import * as agents from "../src/main/services/emojiAgents";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -213,6 +213,30 @@ async function fixture() {
   });
   return { library, packId, input, privateId, before };
 }
+
+mediaTest(
+  "returns ranked CLI choices for import review without writing to the draft",
+  async () => {
+    const { library, packId, input, before } = await fixture();
+    const ask = vi
+      .spyOn(agents, "askAgent")
+      .mockImplementation(async (images) => images.map(() => ["😅", "🥳"]));
+    const result = await suggestEmoji(
+      library,
+      input,
+      new AbortController().signal,
+      vi.fn(),
+    );
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(result.assignments).toEqual(
+      input.stickerIds.map((stickerId) => ({
+        stickerId,
+        emojis: ["😅", "🥳"],
+      })),
+    );
+    expect(await library.getPack(packId)).toEqual(before);
+  },
+);
 
 mediaTest(
   "only sends the selected previews, deduplicates choices and commits all batches together",
