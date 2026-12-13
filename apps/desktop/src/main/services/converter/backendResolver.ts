@@ -13,6 +13,21 @@ import { isWithinDirectory, pathExists } from "../../utils/fsUtils";
 import type { BackendCommand } from "./types";
 
 const CURRENT_MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
+const resolvedBackendCache = new Map<string, Promise<BackendCommand>>();
+
+function backendCacheKey() {
+  return JSON.stringify([
+    app.isPackaged,
+    env.STICKER_SMITH_BACKEND_DIR ?? "",
+    env.STICKER_SMITH_ROOT ?? "",
+    env.STICKER_SMITH_FFMPEG ?? "",
+    env.STICKER_SMITH_FFPROBE ?? "",
+    env.PYTHON ?? "",
+    env.STICKER_SMITH_PYTHONPATH ?? "",
+    env.APPDIR ?? "",
+    process.resourcesPath ?? "",
+  ]);
+}
 
 async function commandIsHealthy(
   command: string,
@@ -211,7 +226,7 @@ function resolveDevelopmentBackendCommand(
   };
 }
 
-export async function resolveBackendCommand(): Promise<BackendCommand> {
+async function resolveBackendCommandUncached(): Promise<BackendCommand> {
   const backendOverride = env.STICKER_SMITH_BACKEND_DIR;
 
   if (app.isPackaged) return resolvePackagedBackendCommand(backendOverride);
@@ -229,4 +244,16 @@ export async function resolveBackendCommand(): Promise<BackendCommand> {
   }
 
   return resolveDevelopmentBackendCommand(workspaceRoot);
+}
+
+export async function resolveBackendCommand(): Promise<BackendCommand> {
+  const key = backendCacheKey();
+  const cached = resolvedBackendCache.get(key);
+  if (cached) return cached;
+  const pending = resolveBackendCommandUncached().catch((error) => {
+    resolvedBackendCache.delete(key);
+    throw error;
+  });
+  resolvedBackendCache.set(key, pending);
+  return pending;
 }
