@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import type { IpcMainInvokeEvent, OpenDialogOptions } from "electron";
 import path from "node:path";
 
@@ -39,14 +39,25 @@ import { ConverterService } from "./services/converter/service";
 import { LibraryService } from "./services/library/service";
 import { SettingsService } from "./services/settingsService";
 import { ShellService } from "./services/shellService";
+import { TelegramSecretsService } from "./services/telegram/secrets/service";
 import { TelegramService } from "./services/telegram/service";
 
+const useMockKeychain =
+  process.platform === "darwin" && app.commandLine.hasSwitch("use-mock-keychain");
 const settingsService = new SettingsService();
 const libraryService = new LibraryService(settingsService);
 const drafts = draftCommands(libraryService);
 const shellService = new ShellService(libraryService);
 const converterService = new ConverterService(libraryService);
-const telegramService = new TelegramService(settingsService, libraryService);
+const telegramService = new TelegramService(settingsService, libraryService, {
+  // Never touch real Telegram credentials or encrypt them with a mock key.
+  secretsService: useMockKeychain
+    ? new TelegramSecretsService(settingsService, {
+        keytar: null,
+        safeStorage: null,
+      })
+    : undefined,
+});
 
 const emitConversionEvent = createBroadcastEmitter("conversion.event");
 const emitTelegramEvent = createBroadcastEmitter("telegram.event");

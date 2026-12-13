@@ -9,9 +9,13 @@ import { getPoster } from "./services/converter/posters";
 import { acceptRelay, createRelay } from "./mcp/relay";
 import { PREVIEW_MIME_TYPES, PREVIEW_PROTOCOL } from "./config/constants";
 import { env } from "./config/env";
+import { configureTestKeychain } from "./config/testKeychain";
 import { windowConfig } from "./config/windowConfig";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// IPC loads after app readiness, too late to configure Chromium's keychain.
+configureTestKeychain(app);
 
 protocol.registerSchemesAsPrivileged([
   {

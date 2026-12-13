@@ -81,6 +81,7 @@ const hoisted = vi.hoisted(() => {
 });
 
 vi.mock("electron", () => ({
+  app: { commandLine: { hasSwitch: () => false } },
   BrowserWindow: {
     getAllWindows: hoisted.getAllWindowsMock,
     fromWebContents: hoisted.fromWebContentsMock,
