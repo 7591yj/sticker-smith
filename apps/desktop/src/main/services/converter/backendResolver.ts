@@ -83,7 +83,7 @@ function joinPythonPathEntries(...entries: Array<string | undefined>): string {
   return uniqueEntries.join(path.delimiter);
 }
 
-async function findWorkspaceRoot(): Promise<string | null> {
+export async function findWorkspaceRoot(): Promise<string | null> {
   const explicitRoot = env.STICKER_SMITH_ROOT;
   if (
     explicitRoot &&

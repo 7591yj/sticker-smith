@@ -81,7 +81,11 @@ const hoisted = vi.hoisted(() => {
 });
 
 vi.mock("electron", () => ({
-  app: { commandLine: { hasSwitch: () => false } },
+  app: {
+    isPackaged: false,
+    getAppPath: () => "/test/desktop",
+    commandLine: { hasSwitch: () => false },
+  },
   BrowserWindow: {
     getAllWindows: hoisted.getAllWindowsMock,
     fromWebContents: hoisted.fromWebContentsMock,
@@ -131,6 +135,9 @@ describe("ipc", () => {
     await expect(
       hoisted.registeredHandlers.get("review.state")?.({}),
     ).resolves.toBeNull();
+    await expect(
+      hoisted.registeredHandlers.get("review.launchConfig")?.({}),
+    ).resolves.toEqual({command: process.execPath, args: ["/test/desktop", "--mcp"]});
     expect(() => host.active()).toThrow(/connection changed/);
   });
 

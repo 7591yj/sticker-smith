@@ -10,6 +10,7 @@ vi.mock("electron", () => ({
   app: {
     isPackaged: Boolean(process.env.STICKER_SMITH_BACKEND_DIR),
     getAppPath: () => process.cwd(),
+    getPath: () => ".cache/test-profile",
   },
 }));
 

@@ -3,10 +3,13 @@ import type { IpcMainInvokeEvent, OpenDialogOptions } from "electron";
 import path from "node:path";
 
 import {
+  autoFillIdSchema,
+  autoFillSchema,
   shareSchema,
   connectionSchema,
   planSchema,
   approvalSchema,
+  applySelectionSchema,
   convertSchema,
   createPackSchema,
   deleteStickerSchema,
@@ -14,10 +17,12 @@ import {
   deletePackSchema,
   downloadTelegramPackMediaSchema,
   exportStickerFolderSchema,
+  fillEmptyEmojisSchema,
   importDirectorySchema,
   importFilesSchema,
   listStickersSchema,
   moveStickerSchema,
+  personalizeSchema,
   publishLocalPackSchema,
   renameStickerSchema,
   renameManyStickersSchema,
@@ -37,6 +42,8 @@ import { mainProcessDialogStrings } from "./config/windowConfig";
 import { createBroadcastEmitter } from "./ipc/eventBus";
 import { ConverterService } from "./services/converter/service";
 import { LibraryService } from "./services/library/service";
+import { createPersonalizer } from "./services/personalize";
+import { autoFill } from "./services/autoFill";
 import { SettingsService } from "./services/settingsService";
 import { ShellService } from "./services/shellService";
 import { TelegramSecretsService } from "./services/telegram/secrets/service";
@@ -314,6 +321,39 @@ function registerPackIpc() {
 }
 
 function registerStickerIpc() {
+  const fills = new WeakMap<IpcMainInvokeEvent["sender"], { jobId: string; controller: AbortController }>();
+  safeHandle("stickers.cancelAutoFill", ({ sender }, id: unknown) => {
+    const job = fills.get(sender);
+    if (job?.jobId === autoFillIdSchema.parse(id)) job.controller.abort();
+  });
+  safeHandle("stickers.autoFill", async ({ sender }, input: unknown) => {
+    const request = autoFillSchema.parse(input);
+    if (fills.has(sender)) throw Error("An emoji fill is already running.");
+    const { jobId } = request;
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    fills.set(sender, { jobId, controller });
+    sender.once("destroyed", cancel);
+    sender.once("did-start-loading", cancel);
+    sender.once("render-process-gone", cancel);
+    try {
+      return await autoFill(libraryService, request, controller.signal, (completed) => {
+        if (!controller.signal.aborted) sender.send("stickers.autoFillProgress", jobId, completed);
+      });
+    } catch (error) {
+      if (controller.signal.aborted) return null;
+      throw error;
+    } finally {
+      fills.delete(sender);
+      sender.off("destroyed", cancel);
+      sender.off("did-start-loading", cancel);
+      sender.off("render-process-gone", cancel);
+    }
+  });
+  const personalize = createPersonalizer(libraryService);
+  safeHandle("stickers.personalize", (_event, input: unknown) =>
+    personalize(personalizeSchema.nullable().parse(input)),
+  );
   safeHandle("stickers.importFiles", async (_event, input: unknown) =>
     importStickerFiles(input),
   );
@@ -328,6 +368,12 @@ function registerStickerIpc() {
   );
   safeHandle("stickers.setEmojis", async (_event, input: unknown) =>
     libraryService.setStickerEmojis(setStickerEmojisSchema.parse(input)),
+  );
+  safeHandle("stickers.fillEmptyEmojis", async (_event, input: unknown) =>
+    libraryService.fillEmptyEmojis(fillEmptyEmojisSchema.parse(input)),
+  );
+  safeHandle("stickers.undoEmojiFill", async (_event, input: unknown) =>
+    libraryService.undoEmojiFill(fillEmptyEmojisSchema.parse(input)),
   );
   safeHandle("stickers.setEmojisMany", async (_event, input: unknown) =>
     drafts.setEmojis(input),
@@ -366,15 +412,34 @@ function registerReview() {
     },
     createBroadcastEmitter("review.changed"),
   );
+  safeHandle("review.launchConfig", () => ({
+    command: app.isPackaged && process.platform === "linux" && process.env.APPIMAGE
+      ? process.env.APPIMAGE
+      : process.execPath,
+    args: app.isPackaged ? ["--mcp"] : [app.getAppPath(), "--mcp"],
+  }));
   safeHandle("review.state", () => host.state());
   safeHandle("review.disconnect", (_event, input: unknown) => {
     const { connectionId } = connectionSchema.parse(input);
     const connection = host.active(connectionId);
     if (connection.attached) connection.close();
   });
-  safeHandle("review.setAccess", (_event, input: unknown) => {
+  const reviewWindows = new WeakSet<IpcMainInvokeEvent["sender"]>();
+  safeHandle("review.setAccess", ({ sender }, input: unknown) => {
     const { connectionId, ...grant } = shareSchema.parse(input);
-    host.active(connectionId).session.setAccess(grant);
+    const { session } = host.active(connectionId);
+    // A reload or renderer crash can bypass the dialog's unmount cleanup.
+    if (grant.access === "selected" && !reviewWindows.has(sender)) {
+      reviewWindows.add(sender);
+      sender.on("did-start-loading", host.revokeSelections);
+      sender.on("render-process-gone", host.revokeSelections);
+      sender.once("destroyed", host.revokeSelections);
+    }
+    session.setAccess(grant);
+  });
+  safeHandle("review.applySelection", (_event, input: unknown) => {
+    const { connectionId, packId, revision } = applySelectionSchema.parse(input);
+    return host.active(connectionId).session.applySelection(packId, revision);
   });
   safeHandle("review.inspect", (_event, input: unknown) =>
     host.active().session.inspect(planSchema.parse(input).planId),

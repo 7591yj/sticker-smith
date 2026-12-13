@@ -1,9 +1,20 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import Box from "@mui/material/Box";
 import type { StickerItem, StickerPackDetails } from "@sticker-smith/shared";
 import { appTokens } from "../../theme/appTokens";
+import { canSharePreview } from "./emojiReview/agentRequest";
+import { AgentFillResult, type AgentFill } from "./emojiReview/AgentFillResult";
 import { StickerBrowser } from "./stickerList/StickerBrowser";
 
+const EmojiReviewDialog = lazy(() => import("./emojiReview/EmojiReviewDialog"));
+const AutoFillDialog = lazy(() => import("./emojiReview/AutoFillDialog"));
 const EmojiPickerDialog = lazy(() =>
   import("./EmojiPickerDialog").then((module) => ({
     default: module.EmojiPickerDialog,
@@ -36,6 +47,7 @@ import type {
 } from "./stickerList/types";
 
 interface Props {
+  revision?: string;
   packId: string;
   stickers: StickerItem[];
   iconStickerId: string | null;
@@ -45,6 +57,7 @@ interface Props {
 }
 
 export function StickerList({
+  revision,
   packId,
   stickers,
   iconStickerId,
@@ -52,6 +65,12 @@ export function StickerList({
   refreshDetails,
   refreshPacks,
 }: Props) {
+  const [review, setReview] = useState<{
+    packId: string;
+    selectedIds: string[];
+    fillRevision?: string;
+  }>();
+  const [filled, setFilled] = useState<AgentFill>();
   const data = useStickerData(stickers, iconStickerId);
   const [contextMenu, setContextMenu] = useState<StickerContextMenuState>(null);
   const [emojiEditStickerIds, setEmojiEditStickerIds] = useState<
@@ -64,10 +83,13 @@ export function StickerList({
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<StickerSort>("index");
 
-  const visibleStickers = useMemo(
-    () => filterAndSortStickers(data.sortedStickers, filter, query, sort),
-    [data.sortedStickers, filter, query, sort],
-  );
+  const visibleStickers = useMemo(() => {
+    if (filled?.packId === packId) {
+      const ids = new Set(filled.selectedIds);
+      return data.sortedStickers.filter((s) => ids.has(s.id));
+    }
+    return filterAndSortStickers(data.sortedStickers, filter, query, sort);
+  }, [data.sortedStickers, filter, query, sort, filled, packId]);
   const visibleStickerIds = useMemo(
     () => visibleStickers.map((sticker) => sticker.id),
     [visibleStickers],
@@ -80,13 +102,26 @@ export function StickerList({
         .filter((sticker): sticker is StickerItem => sticker !== undefined),
     [data.stickerById, selection.selectedStickerIds],
   );
+  const shareable = useMemo(
+    () => selectedStickers.filter(canSharePreview).map((s) => s.id),
+    [selectedStickers],
+  );
+  const reviewStickers = useMemo(() => {
+    if (!review?.fillRevision) return visibleStickers;
+    const ids = new Set(review.selectedIds);
+    return visibleStickers.filter((s) => ids.has(s.id));
+  }, [review, visibleStickers]);
   const filterCounts = useMemo(
     () => summarizeFilterCounts(data.sortedStickers),
     [data.sortedStickers],
   );
   const contextStickers = getContextStickers(contextMenu, data.stickerById);
 
-  useEffect(() => setContextMenu(null), [packId]);
+  useEffect(() => {
+    setContextMenu(null);
+    setReview(undefined);
+    setFilled(undefined);
+  }, [packId]);
 
   useStickerKeyboardShortcuts({
     selectedStickerIds: selection.selectedStickerIds,
@@ -132,10 +167,31 @@ export function StickerList({
           minHeight: 0,
         }}
       >
-        {toolbarNotice ? (
+        {filled?.packId === packId ? (
+          <AgentFillResult
+            result={filled}
+            stickers={data.stickerById}
+            refreshDetails={refreshDetails}
+            onClose={() => setFilled(undefined)}
+          />
+        ) : toolbarNotice ? (
           <StickerToolbarNotice message={toolbarNotice} />
         ) : (
           <StickerToolbar
+            onReview={() =>
+              setReview({
+                packId,
+                selectedIds: selection.selectedStickerIds,
+              })
+            }
+            fillCount={revision ? shareable.length : 0}
+            onAutoFill={() =>
+              setReview({
+                packId,
+                selectedIds: shareable,
+                fillRevision: revision,
+              })
+            }
             filter={filter}
             setFilter={setFilter}
             query={query}
@@ -205,6 +261,45 @@ export function StickerList({
         onClose={() => setDeleteStickerIds(null)}
         onConfirm={handleDeleteConfirm}
       />
+      {review?.packId === packId && (
+        <Suspense fallback={null}>
+          {review.fillRevision ? (
+            review.fillRevision === revision && (
+              <AutoFillDialog
+                packId={packId}
+                revision={review.fillRevision}
+                targets={reviewStickers}
+                allStickers={stickers}
+                onClose={() => setReview(undefined)}
+                onFilled={(result) => {
+                  setReview(undefined);
+                  selection.setSelectedStickerIds([]);
+                  selection.setSelectionAnchorId(null);
+                  const batch = { ...result, selectedIds: review.selectedIds };
+                  setFilled(batch);
+                  void refreshDetails().catch(() => {
+                    setFilled((current) =>
+                      current === batch
+                        ? { ...batch, refreshFailed: true }
+                        : current,
+                    );
+                  });
+                }}
+              />
+            )
+          ) : (
+            <EmojiReviewDialog
+              packId={packId}
+              revision={revision}
+              allStickers={stickers}
+              stickers={reviewStickers}
+              selectedIds={review.selectedIds}
+              refreshDetails={refreshDetails}
+              onClose={() => setReview(undefined)}
+            />
+          )}
+        </Suspense>
+      )}
       {emojiEditStickerIds ? (
         <Suspense fallback={null}>
           <EmojiPickerDialog

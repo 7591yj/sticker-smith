@@ -86,3 +86,36 @@ it("rolls back replacements on manifest failure and can retry after a sticker di
     await fs.readFile((await reopen()).stickers[0]!.absolutePath, "utf8"),
   ).toBe("new");
 });
+
+it("commits different choices together and rejects a stale fill without overwriting edits", async () => {
+  const { library, packId, ids, reopen } = await setup();
+  const assignments = ids.map((stickerId, i) => ({
+    stickerId,
+    emojis: [["😄"], ["🐈", "❤️"], ["👋"]][i],
+  }));
+  await library.setStickerEmojis({ packId, stickerId: ids[2], emojis: ["😎"] });
+  await expect(
+    library.fillEmptyEmojis({ packId, assignments }),
+  ).rejects.toThrow(/changed/);
+  expect((await reopen()).stickers.map((item) => item.emojiList)).toEqual([
+    [],
+    [],
+    ["😎"],
+  ]);
+  await library.fillEmptyEmojis({
+    packId,
+    assignments: assignments.slice(0, 2),
+  });
+  expect((await reopen()).stickers.map((item) => item.emojiList)).toEqual([
+    ["😄"],
+    ["🐈", "❤️"],
+    ["😎"],
+  ]);
+  await library.setStickerEmojis({ packId, stickerId: ids[0], emojis: ["😇"] });
+  await library.undoEmojiFill({ packId, assignments: assignments.slice(0, 2) });
+  expect((await reopen()).stickers.map((item) => item.emojiList)).toEqual([
+    ["😇"],
+    [],
+    ["😎"],
+  ]);
+});

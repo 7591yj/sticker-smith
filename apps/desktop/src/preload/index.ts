@@ -28,9 +28,11 @@ import type {
 
 const stickerSmith: StickerSmithApi = {
   review: {
+    launchConfig: () => ipcRenderer.invoke("review.launchConfig"),
     state: () => ipcRenderer.invoke("review.state"),
     disconnect: (input) => ipcRenderer.invoke("review.disconnect", input),
     setAccess: (input) => ipcRenderer.invoke("review.setAccess", input),
+    applySelection: (input) => ipcRenderer.invoke("review.applySelection", input),
     inspect: (input) => ipcRenderer.invoke("review.inspect", input),
     approve: (input) => ipcRenderer.invoke("review.approve", input),
     decline: (input) => ipcRenderer.invoke("review.decline", input),
@@ -123,6 +125,18 @@ const stickerSmith: StickerSmithApi = {
       ipcRenderer.invoke("stickers.importDirectory", input),
     setEmojis: (input: SetStickerEmojisInput): Promise<StickerPackDetails> =>
       ipcRenderer.invoke("stickers.setEmojis", input),
+    personalize: (input) => ipcRenderer.invoke("stickers.personalize", input),
+    autoFill: (input) => ipcRenderer.invoke("stickers.autoFill", input),
+    cancelAutoFill: (jobId) => ipcRenderer.invoke("stickers.cancelAutoFill", jobId),
+    onAutoFillProgress: (listener) => {
+      const wrapped = (_event: unknown, jobId: string, completed: number) => listener(jobId, completed);
+      ipcRenderer.on("stickers.autoFillProgress", wrapped);
+      return () => { ipcRenderer.off("stickers.autoFillProgress", wrapped); };
+    },
+    fillEmptyEmojis: (input) =>
+      ipcRenderer.invoke("stickers.fillEmptyEmojis", input),
+    undoEmojiFill: (input) =>
+      ipcRenderer.invoke("stickers.undoEmojiFill", input),
     setEmojisMany: (
       input: SetManyStickerEmojisInput,
     ): Promise<StickerPackDetails> =>

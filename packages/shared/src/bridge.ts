@@ -1,4 +1,12 @@
 import type {
+  directAgents,
+  DirectAgent,
+  AutoFillInput,
+  EmojiPredictions,
+  PersonalizeInput,
+  FillEmptyEmojisInput,
+} from "./schema";
+import type {
   ConversionJobEvent,
   ConvertInput,
   DeleteStickerInput,
@@ -23,6 +31,14 @@ import type {
   TelegramState,
   UpdateTelegramPackInput,
 } from "./types";
+
+export type AutoFillResult = FillEmptyEmojisInput & {
+  source:
+    | (typeof directAgents)[DirectAgent]["label"]
+    | "Local vision"
+    | "Personalized vision"
+    | "Local text";
+};
 
 export interface StickerSmithApi {
   review?: import("./review").ReviewApi;
@@ -78,6 +94,12 @@ export interface StickerSmithApi {
       directoryPath?: string;
     }) => Promise<ImportResult>;
     setEmojis: (input: SetStickerEmojisInput) => Promise<StickerPackDetails>;
+    autoFill: (input: AutoFillInput) => Promise<AutoFillResult | null>;
+    cancelAutoFill: (jobId: string) => Promise<void>;
+    onAutoFillProgress: (listener: (jobId: string, completed: number) => void) => () => void;
+    personalize: (input: PersonalizeInput | null) => Promise<EmojiPredictions | null>;
+    fillEmptyEmojis: (input: FillEmptyEmojisInput) => Promise<StickerPackDetails>;
+    undoEmojiFill: (input: FillEmptyEmojisInput) => Promise<StickerPackDetails>;
     setEmojisMany: (
       input: SetManyStickerEmojisInput,
     ) => Promise<StickerPackDetails>;

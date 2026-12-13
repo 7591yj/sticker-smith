@@ -67,6 +67,128 @@ profile and library. Development builds also enable it automatically when
 inside that home. This avoids macOS keychain prompts. Telegram credential
 storage is disabled during these tests.
 
+## Offline emoji review
+
+After importing a folder, open **Review emoji** in the sticker toolbar. The
+queue follows the current search and filters and excludes tagged stickers.
+**Local** is the default. It uses on-device suggestions, including a compatible
+vision model if installed. **Manual** stops inference, hides suggestions and
+pauses learning in review. The app remembers your choice of Local or Manual.
+**Agent-assisted** is temporary and requires a separate sharing decision.
+
+Select a suggestion to accept it and advance, choose emoji manually, or skip.
+**Fill empty only** stages local matches and skips stickers with agent
+proposals in Agent-assisted mode. Use the dropdown to revisit a choice. **Undo** reverses one step,
+including a whole fill. **Save** writes all choices together and checks again
+that the stickers are empty. Discarding a review leaves tags untouched.
+
+**Pack aliases and learning** lets you map a filename word to an emoji for
+the current pack. Suggestions use original filenames and the bundled catalog.
+Learning is off by default. When enabled, it remembers up to 500 saved choices
+across packs in local app storage, using sticker IDs, filename words and emoji.
+Bulk suggestion fills, skips and discarded choices do not train it. Turning it
+off stops collection and use. **Clear history** removes learned choices and
+keeps aliases and approved tags. Preferences take effect immediately. Local
+review does not upload media or require model weights.
+
+**Personalize this pack** is a separate opt-in under **Pack aliases and
+learning**. It keeps up to 50 confirmed sticker IDs and their emoji on
+this device. It works with numbered filenames. On your next review,
+repeated choices can fill unused suggestion slots. A compatible local
+vision model, when available, learns from the converted artwork and saved
+choices in this pack. Existing imported tags are never enrolled automatically.
+Turning the switch off pauses collection and use. **Reset pack learning**
+forgets the examples and keeps saved tags, aliases and other packs intact.
+
+See [the offline evaluation guide](scripts/emoji-review.md) for the development
+experiment and the creator study still needed before considering downloads.
+
+## Auto-fill selected stickers
+
+Select stickers in the gallery and open **Auto-fill emoji**. Only converted,
+untagged stickers are eligible. Each new request starts with **Local** and
+one emoji per sticker. Expand **Emoji per sticker** to save up to two or three
+different matches in ranked order.
+
+- **Local** runs on this device. Choose **Auto-fill locally** to use the
+  same filename, alias, learning and optional vision suggestions as review.
+  Without model weights, the app uses local text suggestions. It never
+  switches to a remote model automatically.
+- **Codex** and **Claude Code** run directly from Sticker Smith with your
+  signed-in CLI. Codex starts with GPT-6.3 Astra at medium reasoning. Claude
+  Code starts with its default model. Expand **Model** to enter another
+  vision model ID or clear the field to use the CLI default. Switching
+  agents resets the model field.
+- Choose **Send to Codex & fill** or **Send to Claude Code & fill** to share
+  the selected previews with OpenAI or Anthropic respectively. This uses
+  your account allowance. Neither option needs MCP or a clipboard step.
+  Cancel stops remaining work but cannot recall images already sent.
+  A failed request never switches providers.
+- **MCP** uses an already connected agent and its copied prompt, described
+  below. You can also skip auto-fill and edit emoji directly on any card.
+
+The app saves a completed fill in one operation and shows the requested
+stickers in the gallery. Click an emoji to correct it in the usual picker.
+The correction count compares current tags with the automatic choices for
+this batch and stays on this device. **Undo fill** removes unchanged automatic
+tags and preserves corrections. **Done** restores the previous view and ends
+batch undo. Automatic choices never train local learning. Skips stay empty.
+
+### Direct agent setup
+
+Install the CLI for your chosen agent and sign in with `codex login` or
+`claude auth login`. Sticker Smith looks for `codex` and `claude` on the
+executable path. To use another installation, set `STICKER_SMITH_CODEX`
+or `STICKER_SMITH_CLAUDE` to the absolute executable path when launching
+the app. Use a native executable on Windows. Tested on macOS with Codex
+CLI 0.177.3 and Claude Code 2.1.346.
+
+Each request uses up to six PNG previews with up to three frames each.
+The prompt omits pack names, original paths, saved tags and learning
+examples. Codex receives numbered files in a temporary directory and runs
+an ephemeral, read-only session with user configuration, shell tools, hooks,
+apps and web search disabled. Claude Code receives images over standard
+input in safe and restricted modes with session persistence, built-in tools
+and external MCP servers disabled. Organization-managed policies may still
+apply. Sticker Smith removes the temporary directory after each call.
+A failed batch, invalid structured response or changed draft prevents the
+entire fill from being saved.
+
+## Ask a connected agent to suggest emoji
+
+Choose **Connect agent** in the sidebar and copy the MCP settings into a
+client that supports image results. Start the server in your client.
+Connecting alone shares no stickers. Your agent may send images to its provider.
+
+Select stickers and choose **Auto-fill emoji → MCP**. Check the connected
+client, selection and emoji limit. Choose **Share previews & auto-fill**,
+paste the copied request into the agent and keep the dialog open. The agent
+receives the pack name, selected IDs and up to three preview frames per
+sticker. Selection access does not allow reading WebMs, inspecting other
+stickers, directly editing the draft or requesting a release. Completion or
+closing the dialog ends access. Sent images cannot be recalled.
+
+For individual approval before saving, use **Review emoji → Agent-assisted**
+instead. You can share the selection or, with no selection, the current
+sticker. Accept, skip or undo each suggestion before saving. Only individually
+confirmed choices can train enabled learning. Leaving this mode ends the
+temporary share. Changing the draft or disconnecting invalidates pending
+requests in either flow.
+
+For a whole pack, **Agent access → Emoji suggestions only** separately permits
+all sticker previews and metadata for the session. Use **Copy emoji request**
+and check the results in **Review emoji → Agent-assisted**. Whole-pack grants
+remain active when you switch review modes. Stop any existing pack share
+before granting access to a smaller selection.
+
+The MCP client calls `inspect_project`, then `preview_stickers` with the
+pack ID, revision and up to six allowed sticker IDs. It can call
+`suggest_emojis` with that revision, a fresh request ID and up to 100
+`{stickerId, emojis}` entries of one to three ranked emoji per sticker.
+For auto-fill, send `complete: true` on the final batch, including an empty
+final batch if necessary. Receiving results for every selected sticker also
+completes the request. Only the desktop can apply the approved selection.
+
 ## Local MCP draft preparation
 
 You can leave Sticker Smith open. Configure your MCP client to run the
@@ -99,9 +221,9 @@ profile for both launches.
   quits when the client closes stdin.
 
 1. After the client connects, open **Agent access** in the sidebar.
-   Check the client name and share only the projects you want
-   the connected client to inspect and edit. Sharing allows metadata and draft
-   changes. A separate checkbox permits `read_media` to return validated
+   Check the client name. Enable **Allow draft edits** only on projects you
+   want the connected client to inspect and edit. This permits metadata and
+   draft changes. A separate checkbox permits `read_media` to return validated
    converted WebMs, including future conversions in that project. Importing
    uses a desktop file picker. The client cannot supply a path or read originals.
 2. Use `list_projects` and `inspect_project` for IDs and the current `revision`.

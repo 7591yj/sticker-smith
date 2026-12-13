@@ -71,6 +71,20 @@ export const setManyStickerEmojisSchema = z.object({
   emojis: emojiListSchema,
 });
 
+export const fillEmptyEmojisSchema = z.object({
+  packId: packIdSchema,
+  assignments: z
+    .array(
+      z.object({
+        stickerId: stickerIdSchema,
+        emojis: telegramRequiredEmojiListSchema,
+      }),
+    )
+    .min(1),
+});
+
+export type FillEmptyEmojisInput = z.infer<typeof fillEmptyEmojisSchema>;
+
 export const moveStickerSchema = z.object({
   packId: packIdSchema,
   stickerId: stickerIdSchema,

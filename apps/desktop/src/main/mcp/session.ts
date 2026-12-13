@@ -1,3 +1,4 @@
+import { rankedEmoji } from "../../emojiSuggestions";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -9,6 +10,7 @@ import {
   type InspectedRelease,
 } from "../services/telegram/pack/review";
 
+type Batch = NonNullable<ReviewState["emojiSuggestions"]>[number];
 type Grant = ReviewState["grants"][number];
 type Plan = ReviewState["plans"][number];
 type Pending = {
@@ -21,6 +23,7 @@ type Pending = {
 export class ToolError extends Error {}
 
 export class ReviewSession {
+  private batches = new Map<string, Batch>();
   private grants = new Map<string, Grant>();
   private plans = new Map<string, Pending>();
   private closed = false;
@@ -40,12 +43,23 @@ export class ReviewSession {
         plan.status = "expired";
       return { ...plan };
     });
-    return { grants: Array.from(this.grants.values()), plans };
+    return {
+      grants: Array.from(this.grants.values()),
+      plans,
+      emojiSuggestions: [...this.batches.values()],
+    };
   }
 
   close() {
     this.closed = true;
     this.revokeAll();
+  }
+
+  revokeSelections() {
+    for (const grant of this.grants.values()) {
+      if (grant.access === "selected")
+        this.setAccess({ packId: grant.packId, access: "none" });
+    }
   }
 
   revokeAll() {
@@ -55,20 +69,112 @@ export class ReviewSession {
 
   setAccess(input: Grant) {
     const { packId, access } = input;
+    const previous = this.grants.get(packId);
+    if (access === "selected" && previous)
+      throw new ToolError(
+        "Stop the existing share before sharing a selection.",
+      );
     if (access === "none") this.grants.delete(packId);
     else if (!this.closed) this.grants.set(packId, { ...input });
-    this.draftChanged(packId);
+    if (access === "selected" || previous?.access === "selected") {
+      this.batches.delete(packId);
+      this.notify();
+    } else this.draftChanged(packId);
+  }
+
+  // One selection applies to one revision. Apply the same boundary to every
+  // MCP read and proposal, including metadata and mixed-ID batches.
+  visibleStickers(grant: Grant, details: StickerPackDetails) {
+    this.check(grant);
+    if (grant.access !== "selected") return details.stickers;
+    const ids = new Set(grant.stickerIds);
+    const visible = details.stickers.filter((s) => ids.has(s.id));
+    if (
+      grant.revision !== details.pack.updatedAt ||
+      visible.length !== ids.size ||
+      visible.some(
+        (s) =>
+          s.emojiList.length ||
+          !s.sha256 ||
+          (s.downloadState && s.downloadState !== "ready"),
+      )
+    ) {
+      this.setAccess({ packId: grant.packId, access: "none" });
+      throw new ToolError("Selection expired. Ask the creator to share again.");
+    }
+    return visible;
+  }
+
+  propose(grant: Grant, batch: Batch) {
+    this.check(grant);
+    const previous = this.batches.get(grant.packId);
+    if (grant.access === "selected" && grant.fillLimit && previous?.complete)
+      throw new ToolError("The selection is already complete.");
+    const entries =
+      previous?.revision === batch.revision ? previous.suggestions : [];
+    const merged = new Map(entries.map((item) => [item.stickerId, item]));
+    for (const item of batch.suggestions) merged.set(item.stickerId, item);
+    this.batches.set(grant.packId, {
+      ...batch,
+      complete:
+        grant.access === "selected" && grant.fillLimit
+          ? batch.complete || merged.size === grant.stickerIds.length
+          : undefined,
+      suggestions: [...merged.values()],
+    });
+    this.notify();
+  }
+
+  // Desktop IPC only. The agent can propose results but cannot choose the
+  // limit, submit assignments to this method, or bypass the active grant.
+  async applySelection(packId: string, revision: string) {
+    const grant = this.grant(packId);
+    const batch = this.batches.get(packId);
+    if (
+      grant.access !== "selected" ||
+      !grant.fillLimit ||
+      grant.revision !== revision ||
+      batch?.revision !== revision ||
+      !batch.complete
+    )
+      throw new ToolError("No completed selection for this draft.");
+    const limit = grant.fillLimit;
+    const ids = new Set(grant.stickerIds);
+    const assignments = batch.suggestions.map(({ stickerId, emojis }) => {
+      if (!ids.delete(stickerId)) throw new ToolError("Selection changed.");
+      return { stickerId, emojis: rankedEmoji(emojis, limit) };
+    });
+    if (assignments.length) {
+      await this.library.fillEmptyEmojis({ packId, assignments }, (current) => {
+        this.check(grant);
+        if (revision !== current || this.batches.get(packId) !== batch)
+          throw new ToolError("The draft changed. Select the stickers again.");
+      });
+    }
+    if (this.grants.get(packId) === grant)
+      this.setAccess({ packId, access: "none" });
+    return { packId, assignments };
   }
 
   draftChanged(packId: string) {
+    this.batches.delete(packId);
     for (const { plan } of this.plans.values())
       if (plan.packId === packId && plan.status === "pending")
         plan.status = "expired";
     this.notify(packId);
   }
 
-  shared(packId: string) {
-    return this.grants.has(packId);
+  shared(packId: string, revision?: string) {
+    const grant = this.grants.get(packId);
+    if (
+      grant?.access === "selected" &&
+      revision !== undefined &&
+      grant.revision !== revision
+    ) {
+      this.setAccess({ packId, access: "none" });
+      return false;
+    }
+    return !!grant;
   }
 
   grant(packId: string) {

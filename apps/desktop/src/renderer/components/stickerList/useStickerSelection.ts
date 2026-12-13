@@ -6,6 +6,7 @@ import type {
   StickerDataState,
   StickerSelectionState,
 } from "./types";
+import { rememberChoices } from "../emojiReview/preferences";
 import { sortStickers } from "./stickerUtils";
 
 export function useStickerData(
@@ -148,19 +149,19 @@ export function useEmojiConfirm({
   return useCallback(
     async (emojis: string[]) => {
       if (!emojiEditStickerIds?.length) return;
-      if (emojiEditStickerIds.length === 1) {
-        await window.stickerSmith.stickers.setEmojis({
-          packId,
-          stickerId: emojiEditStickerIds[0]!,
-          emojis,
-        });
-      } else {
-        await window.stickerSmith.stickers.setEmojisMany({
-          packId,
-          stickerIds: emojiEditStickerIds,
-          emojis,
-        });
-      }
+      const details =
+        emojiEditStickerIds.length === 1
+          ? await window.stickerSmith.stickers.setEmojis({
+              packId,
+              stickerId: emojiEditStickerIds[0],
+              emojis,
+            })
+          : await window.stickerSmith.stickers.setEmojisMany({
+              packId,
+              stickerIds: emojiEditStickerIds,
+              emojis,
+            });
+      rememberChoices(details.stickers, emojiEditStickerIds);
       setEmojiEditStickerIds(null);
       selection.setSelectedStickerIds(emojiEditStickerIds);
       selection.setSelectionAnchorId(emojiEditStickerIds[0] ?? null);
