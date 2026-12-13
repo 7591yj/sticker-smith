@@ -1,6 +1,6 @@
 # Follow-up fixes and validation
 
-12 December 2026 · [Review of 4441727](README.md) · [Recovery instructions](../../README.md#library-and-recovery)
+12 December 2026 · [Review of 4441727](README.md) · [Recovery instructions](../../README.md#library-and-recovery) · [Converter benchmarks](converter-benchmark.md)
 
 ## What changed
 
