@@ -2,7 +2,7 @@
 
 12 December 2026 · [Measurements](converter-runs.csv) · [Release checks](validation.md)
 
-**Keep tg-webm-converter at `263f5bd` for Telegram.** The existing Python code with different packaging, FFmpeg 9.0.2 and VP9 speed setting `-cpu-used 4` matched [sticker-convert v2.22.0.1](https://github.com/laggykiller/sticker-convert/releases/tag/v2.22.0.1) on real animations and used less memory. Keep sticker-convert on the shortlist for Discord and WhatsApp export. These are benchmark configurations. The shipping defaults remain unchanged.
+**Keep tg-webm-converter for Telegram.** The existing Python code with different packaging, FFmpeg 9.0.2 and VP9 speed setting `-cpu-used 4` matched [sticker-convert v2.22.0.1](https://github.com/laggykiller/sticker-convert/releases/tag/v2.22.0.1) on real animations and used less memory. Keep sticker-convert on the shortlist for Discord and WhatsApp export. The table records the original experiment at `263f5bd`. See the [packaged follow-up](validation.md#packaged-converter) for the implemented changes.
 
 ## Results
 
@@ -46,4 +46,4 @@ The candidate used a conversion-only wrapper with WebM forced for stills, 512 or
 
 In the CSV, `current` and `candidate` are the two packaged workers. `control` uses the current source in the matched directory layout. `tuned` adds the speed setting with FFmpeg 8. `ff9` changes only the FFmpeg version from the control. `ff9speed` combines the directory layout, FFmpeg 9 and the speed setting. `bounded` is the FFV1 trial. `completed` is the worker's claim and `valid` counts only completed outputs accepted by the application. The recovery job intentionally starts with a corrupt file. Both workers processed the next file.
 
-All 11 conversion and simulated Telegram publication tests passed against both the candidate and the tuned FFmpeg 9 control. Windows, Linux, full installers, live Telegram acceptance, long-term memory use and user judgment of loop quality remain unverified. Test those before changing the release toolchain.
+All 11 conversion and simulated Telegram publication tests passed against both the candidate and the tuned FFmpeg 9 control. That experiment excluded installers and live Telegram. It did not measure long-term memory use or human judgment of loop quality.
