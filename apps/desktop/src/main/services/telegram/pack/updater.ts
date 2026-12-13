@@ -1,4 +1,5 @@
 import {
+  clearUploadMarker,
   compareProject,
   finishPublication,
   metadata,
@@ -207,4 +208,6 @@ async function applyUpdate(
   verifyRemoteContents(details, confirmed, name, shortName);
   finishPublication(details, confirmed, accountId);
   await libraryService.saveReviewedProject(details);
+  if (!options.review)
+    await clearUploadMarker(details.pack.rootPath, accountId, shortName);
 }

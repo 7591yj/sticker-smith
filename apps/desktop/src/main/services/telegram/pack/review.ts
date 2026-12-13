@@ -5,7 +5,7 @@ import path from "node:path";
 import type { ReleaseReview, StickerPackDetails } from "@sticker-smith/shared";
 import type { TelegramRemoteStickerSet } from "../tdlib/types";
 import type { TelegramPackMutationServiceOptions } from "./mutationTypes";
-import { compareProject } from "./projectReview";
+import { compareProject, uploadMarker } from "./projectReview";
 import { publicationStatus, publishLocalPack } from "./publisher";
 import { updateTelegramPack } from "./updater";
 import {
@@ -35,13 +35,6 @@ function remoteFingerprint(remote?: TelegramRemoteStickerSet) {
       s.emojiList,
     ]),
   ]);
-}
-
-function uploadMarker(root: string, userId: number, shortName: string) {
-  return path.join(
-    root,
-    `.review-${userId}-${shortName.toLowerCase()}.pending`,
-  );
 }
 
 async function account({ auth }: TelegramPackMutationServiceOptions) {

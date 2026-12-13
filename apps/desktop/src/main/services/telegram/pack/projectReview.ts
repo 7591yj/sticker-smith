@@ -19,6 +19,23 @@ import type {
 import type { TelegramPackMutationServiceOptions } from "./mutationTypes";
 import { getIconSticker, getPackStickers } from "./updateStickers";
 
+export function uploadMarker(root: string, userId: number, shortName: string) {
+  return path.join(
+    root,
+    `.review-${userId}-${shortName.toLowerCase()}.pending`,
+  );
+}
+
+// An interrupted agent write also blocks later agent plans. Clear it only
+// after desktop recovery has verified and committed the result for this link.
+export function clearUploadMarker(
+  root: string,
+  userId: number,
+  shortName: string,
+) {
+  return fs.rm(uploadMarker(root, userId, shortName), { force: true });
+}
+
 export function coverIdentity(remote: TelegramRemoteStickerSet) {
   return (
     remote.thumbnailFile?.fileUniqueId ??
@@ -240,6 +257,23 @@ export function compareProject(
   return { revision: pack.updatedAt, fingerprint, rows };
 }
 
+export async function uploadedMediaHash(
+  options: TelegramPackMutationServiceOptions,
+  sticker: TelegramRemoteSticker,
+) {
+  const file = await options.auth.tdlibService.downloadFile(
+    sticker.numericFileId,
+  );
+  if (
+    !file.localPath ||
+    (sticker.fileUniqueId && file.fileUniqueId !== sticker.fileUniqueId)
+  )
+    throw Error("Could not verify Telegram media. The draft was kept.");
+  const hash = await sha256ForFile(file.localPath);
+  if (!hash) throw Error("Could not read Telegram media. The draft was kept.");
+  return hash;
+}
+
 // If Telegram accepted a file but the reply was lost, match only the exact
 // in-flight upload. An unrelated identical local file must remain independent.
 export async function recoverUpload(
@@ -267,13 +301,16 @@ export async function recoverUpload(
   const additions = remote.stickers.filter(
     (s) => !known.has(s.stickerId) || s.stickerId === old?.stickerId,
   );
-  if (additions.length !== 1) return;
-  const candidate = additions[0]!;
-  const file = await options.auth.tdlibService.downloadFile(
-    candidate.numericFileId,
-  );
-  if (!file.localPath || (await sha256ForFile(file.localPath)) !== pending.hash)
-    return;
+  let candidate: TelegramRemoteSticker | undefined;
+  for (const addition of additions) {
+    if ((await uploadedMediaHash(options, addition)) !== pending.hash) continue;
+    if (candidate)
+      throw Error(
+        "Multiple Telegram stickers match the interrupted upload. Check the pack before retrying.",
+      );
+    candidate = addition;
+  }
+  if (!candidate) return;
   item.telegram = metadata(
     { ...candidate, emojiList: pending.emojis },
     pending.hash,
