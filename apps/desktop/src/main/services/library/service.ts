@@ -6,6 +6,7 @@ import type {
   FillEmptyEmojisInput,
   ImportResult,
   ReorderStickerInput,
+  ExportProfile,
   Trim,
   PackRevisionInput,
   StickerPack,
@@ -178,6 +179,18 @@ export class LibraryService {
       history.revision = restored.updatedAt;
       return hydratePackDetails(restored, rootPath);
     });
+  }
+
+  saveExportProfile(packId: string, profile: ExportProfile) {
+    return this.mutatePackRecord(
+      packId,
+      (record) => {
+        record.exportProfile = profile;
+      },
+      (snapshot) => {
+        snapshot.exportProfile = profile;
+      },
+    );
   }
 
   recoveryFolders() {
