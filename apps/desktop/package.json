@@ -82,6 +82,7 @@
       "maintainer": "Yeongjin Kim <77034308+7591yj@users.noreply.github.com>"
     },
     "mac": {
+      "minimumSystemVersion": "26.0",
       "target": [
         "dmg",
         "zip"

@@ -23,7 +23,8 @@ from local image and video assets and converting them to WebM.
 
 ## Requirements
 
-Use `direnv allow` or `nix develop` on Nix.
+The macOS build requires macOS 26 or later. Use `direnv allow` or `nix develop`
+on Nix. The first shell setup can take several minutes to compile FFmpeg 9.
 
 Outside Nix, install:
 
@@ -31,8 +32,7 @@ Outside Nix, install:
 - `node`
 - `python3`
 - `poetry`
-- `ffmpeg`
-- `ffprobe`
+- FFmpeg 9 and ffprobe with libvpx support
 
 Development runs the Python module from the checkout by default. Set
 `STICKER_SMITH_BACKEND_DIR` to test a particular packaged backend.
@@ -108,3 +108,27 @@ Pack data layout:
   available for media integration tests. To exercise the packaged converter,
   run `pnpm package:backend` first and also set `STICKER_SMITH_BACKEND_DIR`
   to the absolute path of `tg-webm-converter/dist/backend`.
+
+## Building portable media tools
+
+A local `pnpm package:backend` copies the FFmpeg tools on your PATH. These
+may depend on Nix, Homebrew or other libraries absent from the target machine.
+For a release, follow [the release workflow](.github/workflows/release.yml).
+Use a native compiler, make, pkg-config, zlib headers and NASM on x86. The host
+also needs a full FFmpeg installation for generating test fixtures.
+
+```sh
+bash scripts/build-media.sh
+MEDIA_TOOLS_DIR="$PWD/dist/media" pnpm package:backend
+pnpm build
+# On macOS
+bash apps/desktop/scripts/package-mac.sh
+# On Linux or Windows
+pnpm --dir apps/desktop exec electron-builder --publish never
+```
+
+The media build verifies the source archives for FFmpeg 9.0.2 and libvpx
+1.17.0, links libvpx statically and disables network protocols. Its output
+includes license files. The macOS packaging script verifies the signature
+and applies an ad hoc signature for local builds without a signing identity.
+Public macOS distribution still needs Developer ID signing and notarization.

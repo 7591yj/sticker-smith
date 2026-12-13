@@ -20,14 +20,14 @@ jobs:
         with:
           submodules: recursive
 
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
-
-      - uses: pnpm/action-setup@v4
-        with:
-          run_install: false
 
       - uses: actions/setup-python@v5
         with:
@@ -38,15 +38,33 @@ jobs:
 
       - name: Install FFmpeg (Linux)
         if: matrix.os == 'ubuntu-latest'
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg nasm zlib1g-dev
 
       - name: Install FFmpeg (macOS)
         if: matrix.os == 'macos-latest'
-        run: brew install ffmpeg
+        run: brew install ffmpeg pkgconf
 
       - name: Install FFmpeg (Windows)
         if: matrix.os == 'windows-latest'
         run: choco install ffmpeg -y
+
+      # The system FFmpeg creates test fixtures. Ship the same pinned codecs on every OS.
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: UCRT64
+          install: >-
+            make nasm diffutils tar curl mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-zlib
+
+      - name: Build portable media tools
+        if: runner.os != 'Windows'
+        run: bash scripts/build-media.sh
+
+      - name: Build portable media tools (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: bash scripts/build-media.sh
 
       - name: Install frontend deps
         run: pnpm install --frozen-lockfile
@@ -56,13 +74,34 @@ jobs:
         run: poetry install
 
       - name: Build backend bundle
-        run: pnpm package:backend
+        shell: bash
+        run: |
+          export MEDIA_TOOLS_DIR="$PWD/dist/media"
+          bash tg-webm-converter/scripts/package_backend.sh
+          pnpm lint
+          pnpm test:python
 
       - name: Build desktop app
         working-directory: apps/desktop
+        shell: bash
         run: |
           pnpm build
-          pnpm exec electron-builder --publish never
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            bash scripts/package-mac.sh
+          else
+            pnpm exec electron-builder --publish never
+          fi
+
+      - name: Check the backend inside the packaged app
+        shell: bash
+        env:
+          STICKER_SMITH_MEDIA_TESTS: "1"
+        run: |
+          backend=$(find apps/desktop/release -type d -path '*/[Rr]esources/backend' -print -quit)
+          test -n "$backend"
+          STICKER_SMITH_BACKEND_DIR=$(node -p 'require("node:path").resolve(process.argv[1])' "$backend")
+          export STICKER_SMITH_BACKEND_DIR
+          pnpm test
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
