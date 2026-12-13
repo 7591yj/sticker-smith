@@ -32,6 +32,7 @@ const stickerSmith: StickerSmithApi = {
     state: () => ipcRenderer.invoke("review.state"),
     disconnect: (input) => ipcRenderer.invoke("review.disconnect", input),
     setAccess: (input) => ipcRenderer.invoke("review.setAccess", input),
+    applySelection: (input) => ipcRenderer.invoke("review.applySelection", input),
     inspect: (input) => ipcRenderer.invoke("review.inspect", input),
     approve: (input) => ipcRenderer.invoke("review.approve", input),
     decline: (input) => ipcRenderer.invoke("review.decline", input),
@@ -127,6 +128,8 @@ const stickerSmith: StickerSmithApi = {
     personalize: (input) => ipcRenderer.invoke("stickers.personalize", input),
     fillEmptyEmojis: (input) =>
       ipcRenderer.invoke("stickers.fillEmptyEmojis", input),
+    undoEmojiFill: (input) =>
+      ipcRenderer.invoke("stickers.undoEmojiFill", input),
     setEmojisMany: (
       input: SetManyStickerEmojisInput,
     ): Promise<StickerPackDetails> =>

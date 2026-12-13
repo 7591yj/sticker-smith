@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { suggestionSchema } from "./schema/emojiPreferences";
 import { packIdSchema, stickerIdSchema } from "./schema/base";
+import type { FillEmptyEmojisInput } from "./schema/mutations";
 
 export const accessSchema = z
   .object({
@@ -13,6 +14,7 @@ const selectionAccessSchema = z
   .object({
     packId: packIdSchema,
     access: z.literal("selected"),
+    fillLimit: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
     revision: z.string().min(1),
     stickerIds: z
       .array(stickerIdSchema)
@@ -32,6 +34,7 @@ export interface ReviewState {
     packId: string;
     revision: string;
     suggestions: z.infer<typeof suggestionSchema>[];
+    complete?: boolean;
   }[];
   grants: (
     | z.infer<typeof accessSchema>
@@ -79,12 +82,19 @@ export const shareSchema = z.discriminatedUnion("access", [
   accessSchema.extend(connectionSchema.shape),
   selectionAccessSchema.extend(connectionSchema.shape),
 ]);
+export const applySelectionSchema = connectionSchema.extend({
+  packId: packIdSchema,
+  revision: z.string().min(1),
+});
 
 export interface ReviewApi {
   launchConfig: () => Promise<{ command: string; args: string[] }>;
   state: () => Promise<ReviewConnection | null>;
   disconnect: (input: z.infer<typeof connectionSchema>) => Promise<void>;
   setAccess: (input: z.infer<typeof shareSchema>) => Promise<void>;
+  applySelection: (
+    input: z.infer<typeof applySelectionSchema>,
+  ) => Promise<FillEmptyEmojisInput>;
   inspect: (input: z.infer<typeof planSchema>) => Promise<ReleaseReview>;
   approve: (input: z.infer<typeof approvalSchema>) => Promise<void>;
   decline: (input: z.infer<typeof planSchema>) => Promise<void>;

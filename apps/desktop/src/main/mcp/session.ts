@@ -107,15 +107,57 @@ export class ReviewSession {
   propose(grant: Grant, batch: Batch) {
     this.check(grant);
     const previous = this.batches.get(grant.packId);
+    if (grant.access === "selected" && grant.fillLimit && previous?.complete)
+      throw new ToolError("The selection is already complete.");
     const entries =
       previous?.revision === batch.revision ? previous.suggestions : [];
     const merged = new Map(entries.map((item) => [item.stickerId, item]));
     for (const item of batch.suggestions) merged.set(item.stickerId, item);
     this.batches.set(grant.packId, {
       ...batch,
+      complete:
+        grant.access === "selected" && grant.fillLimit
+          ? batch.complete || merged.size === grant.stickerIds.length
+          : undefined,
       suggestions: [...merged.values()],
     });
     this.notify();
+  }
+
+  // Desktop IPC only. The agent can propose results but cannot choose the
+  // limit, submit assignments to this method, or bypass the active grant.
+  async applySelection(packId: string, revision: string) {
+    const grant = this.grant(packId);
+    const batch = this.batches.get(packId);
+    if (
+      grant.access !== "selected" ||
+      !grant.fillLimit ||
+      grant.revision !== revision ||
+      batch?.revision !== revision ||
+      !batch.complete
+    )
+      throw new ToolError("No completed selection for this draft.");
+    const limit = grant.fillLimit;
+    const ids = new Set(grant.stickerIds);
+    const assignments = batch.suggestions.map(({ stickerId, emojis }) => {
+      if (!ids.delete(stickerId)) throw new ToolError("Selection changed.");
+      const ranked = new Map<string, string>();
+      for (const emoji of emojis) {
+        const key = emoji.replace(/[\ufe0e\ufe0f]/gu, "");
+        if (!ranked.has(key)) ranked.set(key, emoji);
+      }
+      return { stickerId, emojis: [...ranked.values()].slice(0, limit) };
+    });
+    if (assignments.length) {
+      await this.library.fillEmptyEmojis({ packId, assignments }, (current) => {
+        this.check(grant);
+        if (revision !== current || this.batches.get(packId) !== batch)
+          throw new ToolError("The draft changed. Select the stickers again.");
+      });
+    }
+    if (this.grants.get(packId) === grant)
+      this.setAccess({ packId, access: "none" });
+    return { packId, assignments };
   }
 
   draftChanged(packId: string) {

@@ -259,15 +259,21 @@ export function createDraftServer(
     "suggest_emojis",
     {
       description:
-        "Propose up to three ranked emoji per untagged sticker for the creator to review in Review emoji. Leaves saved tags untouched. Omit uncertain stickers.",
+        "Suggest up to three ranked emoji per untagged sticker. Skip uncertain matches. Set complete to true only on the final batch, which may be empty for a selection. Sticker Smith may apply the results if the creator opted in.",
       inputSchema: project.extend({
         ...mutation,
-        suggestions: z.array(suggestionSchema).min(1).max(100),
+        suggestions: z.array(suggestionSchema).max(100),
+        complete: z.boolean().optional(),
       }),
     },
     (input) =>
       once("suggest_emojis", input, async (grant, check) => {
         const { packId, revision, suggestions } = input;
+        if (
+          !suggestions.length &&
+          !(grant.access === "selected" && grant.fillLimit && input.complete)
+        )
+          throw new ToolError("Provide at least one suggestion.");
         const details = await library.getPack(packId);
         const visible = session.visibleStickers(grant, details);
         check(details.pack.updatedAt);
@@ -278,7 +284,12 @@ export function createDraftServer(
           if (!empty.delete(item.stickerId))
             throw new ToolError("Use each untagged sticker ID at most once.");
         }
-        session.propose(grant, { packId, revision, suggestions });
+        session.propose(grant, {
+          packId,
+          revision,
+          suggestions,
+          complete: input.complete,
+        });
         return { proposed: suggestions.length, revision };
       }),
   );

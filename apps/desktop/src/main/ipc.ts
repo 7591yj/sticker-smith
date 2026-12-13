@@ -7,6 +7,7 @@ import {
   connectionSchema,
   planSchema,
   approvalSchema,
+  applySelectionSchema,
   convertSchema,
   createPackSchema,
   deleteStickerSchema,
@@ -328,6 +329,9 @@ function registerStickerIpc() {
   safeHandle("stickers.fillEmptyEmojis", async (_event, input: unknown) =>
     libraryService.fillEmptyEmojis(fillEmptyEmojisSchema.parse(input)),
   );
+  safeHandle("stickers.undoEmojiFill", async (_event, input: unknown) =>
+    libraryService.undoEmojiFill(fillEmptyEmojisSchema.parse(input)),
+  );
   safeHandle("stickers.setEmojisMany", async (_event, input: unknown) =>
     drafts.setEmojis(input),
   );
@@ -389,6 +393,10 @@ function registerReview() {
       sender.once("destroyed", host.revokeSelections);
     }
     session.setAccess(grant);
+  });
+  safeHandle("review.applySelection", (_event, input: unknown) => {
+    const { connectionId, packId, revision } = applySelectionSchema.parse(input);
+    return host.active(connectionId).session.applySelection(packId, revision);
   });
   safeHandle("review.inspect", (_event, input: unknown) =>
     host.active().session.inspect(planSchema.parse(input).planId),

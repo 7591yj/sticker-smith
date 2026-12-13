@@ -7,11 +7,14 @@ import type {
 } from "@sticker-smith/shared";
 import { currentExamples, type readLearning } from "./preferences";
 
-export function useAgentSuggestions(packId: string, revision?: string) {
-  const [connection, setConnection] = useState<ReviewConnection | null>(null);
+export function useAgentConnection(revision?: string) {
+  const [connection, setConnection] = useState<ReviewConnection | null>();
   useEffect(() => {
     const api = window.stickerSmith.review;
-    if (!api || !revision) return;
+    if (!api || !revision) {
+      setConnection(null);
+      return;
+    }
     let sequence = 0;
     const refresh = async () => {
       const request = ++sequence;
@@ -25,6 +28,11 @@ export function useAgentSuggestions(packId: string, revision?: string) {
       unsubscribe();
     };
   }, [revision]);
+  return connection;
+}
+
+export function useAgentSuggestions(packId: string, revision?: string) {
+  const connection = useAgentConnection(revision);
   const agent = useMemo(() => {
     const grant = connection?.grants.find((g) => g.packId === packId);
     const batch = connection?.emojiSuggestions?.find(

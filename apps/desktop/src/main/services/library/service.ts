@@ -210,7 +210,7 @@ export class LibraryService {
     });
   }
 
-  async fillEmptyEmojis({ packId, assignments }: FillEmptyEmojisInput) {
+  async fillEmptyEmojis({ packId, assignments }: FillEmptyEmojisInput, guard?: DraftGuard) {
     return this.mutatePackRecord(packId, (record) => {
       const stickers = new Map(record.stickers.map(item => [item.id, item]));
       for (const { stickerId, emojis } of assignments) {
@@ -219,6 +219,20 @@ export class LibraryService {
           throw Error("Stickers changed during review. Reopen review to refresh the list.");
         }
         item.emojiList = [...emojis];
+      }
+      markTelegramMirrorStale(record);
+    }, guard);
+  }
+
+  async undoEmojiFill({ packId, assignments }: FillEmptyEmojisInput) {
+    return this.mutatePackRecord(packId, (record) => {
+      const filled = new Map(assignments.map(({ stickerId, emojis }) => [stickerId, emojis]));
+      for (const item of record.stickers) {
+        const expected = filled.get(item.id);
+        if (expected && expected.length === item.emojiList.length &&
+            expected.every((emoji, index) => item.emojiList[index] === emoji)) {
+          item.emojiList = [];
+        }
       }
       markTelegramMirrorStale(record);
     });

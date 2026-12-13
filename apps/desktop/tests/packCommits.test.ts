@@ -111,4 +111,11 @@ it("commits different choices together and rejects a stale fill without overwrit
     ["🐈", "❤️"],
     ["😎"],
   ]);
+  await library.setStickerEmojis({ packId, stickerId: ids[0], emojis: ["😇"] });
+  await library.undoEmojiFill({ packId, assignments: assignments.slice(0, 2) });
+  expect((await reopen()).stickers.map((item) => item.emojiList)).toEqual([
+    ["😇"],
+    [],
+    ["😎"],
+  ]);
 });

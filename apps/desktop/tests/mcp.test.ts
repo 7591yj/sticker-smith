@@ -772,3 +772,111 @@ mediaTest(
     await expect(call("inspect_project", { packId })).rejects.toThrow(/access/);
   },
 );
+
+mediaTest(
+  "applies only final selected batches within the desktop-approved limit and revision",
+  async () => {
+    const { library, packId, session, call, generate, converter } =
+      await fixture();
+    const files = ["first", "second", "third"].map((name) =>
+      generate(name + ".webm", "-t", "0.2", "-c:v", "libvpx-vp9"),
+    );
+    const { imported } = await library.importFiles(packId, files);
+    const stickerIds = imported.map((s) => s.id);
+    await converter.convert({ packId, stickerIds });
+    const revision = (await library.getPack(packId)).pack.updatedAt;
+    const selection = {
+      packId,
+      revision,
+      stickerIds,
+      access: "selected" as const,
+    };
+    const suggestions = stickerIds.map((stickerId) => ({
+      stickerId,
+      emojis: ["😺", "😺", "🐾"],
+    }));
+    const propose = (
+      requestId: string,
+      from: number,
+      to: number,
+      complete = false,
+    ) =>
+      call("suggest_emojis", {
+        packId,
+        revision,
+        requestId,
+        suggestions: suggestions.slice(from, to),
+        complete,
+      });
+
+    session.setAccess(selection);
+    await propose("review", 0, 3, true);
+    await expect(session.applySelection(packId, revision)).rejects.toThrow(
+      /completed/,
+    );
+    session.revokeSelections();
+    session.setAccess({ ...selection, fillLimit: 1 });
+    await propose("all", 0, 3);
+    expect(session.state().emojiSuggestions?.[0].complete).toBe(true);
+    session.revokeSelections();
+    await expect(session.applySelection(packId, revision)).rejects.toThrow(
+      /access/,
+    );
+
+    session.setAccess({ ...selection, fillLimit: 2 });
+    await propose("first", 0, 1);
+    await expect(session.applySelection(packId, revision)).rejects.toThrow(
+      /completed/,
+    );
+    await propose("last", 1, 2, true);
+    await expect(propose("late", 2, 3)).rejects.toThrow(/complete/);
+    await expect(session.applySelection(packId, "stale")).rejects.toThrow(
+      /completed/,
+    );
+    expect(
+      (await library.getPack(packId)).stickers.every(
+        (s) => !s.emojiList.length,
+      ),
+    ).toBe(true);
+    const result = await session.applySelection(packId, revision);
+    expect(result.assignments).toEqual(
+      stickerIds
+        .slice(0, 2)
+        .map((stickerId) => ({ stickerId, emojis: ["😺", "🐾"] })),
+    );
+    expect(session.shared(packId)).toBe(false);
+    expect(
+      (await library.getPack(packId)).stickers.map((s) => s.emojiList),
+    ).toEqual([["😺", "🐾"], ["😺", "🐾"], []]);
+    const next = (await library.undoEmojiFill(result)).pack.updatedAt;
+    session.setAccess({ ...selection, revision: next, fillLimit: 1 });
+    await call("suggest_emojis", {
+      packId,
+      revision: next,
+      requestId: "skip",
+      suggestions: [],
+      complete: true,
+    });
+    expect((await session.applySelection(packId, next)).assignments).toEqual(
+      [],
+    );
+    session.setAccess({ ...selection, revision: next, fillLimit: 1 });
+    await call("suggest_emojis", {
+      packId,
+      revision: next,
+      requestId: "pending",
+      suggestions,
+    });
+    await library.setStickerEmojis({
+      packId,
+      stickerId: stickerIds[0],
+      emojis: ["🥰"],
+    });
+    await expect(session.applySelection(packId, next)).rejects.toThrow(
+      /changed/,
+    );
+    expect(
+      (await library.getPack(packId)).stickers.map((s) => s.emojiList),
+    ).toEqual([["🥰"], [], []]);
+  },
+);

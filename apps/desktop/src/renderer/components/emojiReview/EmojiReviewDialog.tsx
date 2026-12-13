@@ -45,7 +45,6 @@ export default function EmojiReviewDialog({
   revision,
   allStickers = stickers,
   selectedIds = empty,
-  startWithAgent = false,
   onClose,
   refreshDetails,
 }: {
@@ -54,16 +53,11 @@ export default function EmojiReviewDialog({
   revision?: string;
   allStickers?: StickerItem[];
   selectedIds?: string[];
-  startWithAgent?: boolean;
   onClose: () => void;
   refreshDetails: () => Promise<unknown>;
 }) {
   const [mode, setMode] = useState<(typeof modes)[number]>(() =>
-    startWithAgent
-      ? "Agent-assisted"
-      : prefersManualReview()
-        ? "Manual"
-        : "Local",
+    prefersManualReview() ? "Manual" : "Local",
   );
   const manual = mode === "Manual";
   const assisted = mode === "Agent-assisted";

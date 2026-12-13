@@ -81,6 +81,7 @@ export interface StickerSmithApi {
     setEmojis: (input: SetStickerEmojisInput) => Promise<StickerPackDetails>;
     personalize: (input: PersonalizeInput | null) => Promise<EmojiPredictions | null>;
     fillEmptyEmojis: (input: FillEmptyEmojisInput) => Promise<StickerPackDetails>;
+    undoEmojiFill: (input: FillEmptyEmojisInput) => Promise<StickerPackDetails>;
     setEmojisMany: (
       input: SetManyStickerEmojisInput,
     ) => Promise<StickerPackDetails>;

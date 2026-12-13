@@ -104,19 +104,27 @@ client that supports image results. Start the server in your client.
 Connecting alone shares no stickers. Your agent may send images to its provider.
 
 1. Select stickers in the gallery and click **Ask agent for selected**. Only
-   untagged stickers with ready previews are eligible. You can also switch
-   **Review emoji** to **Agent-assisted**. With no selection, you can share
-   the current sticker.
-2. Check the client and selection, then click **Share previews and copy request**.
-   Paste the copied request into your agent. The agent can see the pack name,
-   selected sticker IDs and up to three preview frames per sticker. It cannot
-   read WebMs, inspect other stickers, edit the draft or request a release.
-3. Keep review open. Check each suggestion labeled **Agent**, accept, skip or
-   undo, then save. Only individually confirmed choices can train enabled
-   local learning. Unaccepted proposals are never saved.
-4. **Stop sharing**, switching out of Agent-assisted, closing the dialog or
-   disconnecting ends selection access. A changed draft invalidates it. Images
-   already received by an agent cannot be recalled.
+   untagged stickers with ready previews are eligible.
+2. Check the connected client and the selection. The default is the first
+   emoji per sticker. Expand **Emoji per sticker** for up to two or three
+   ranked choices. Each new request starts at one.
+3. Choose **Share previews & auto-fill**, paste the copied request into the
+   agent and keep the dialog open. The agent receives the pack name, selected
+   IDs and up to three preview frames per sticker. It cannot read WebMs, inspect
+   other stickers, directly edit the draft or request a release. Closing the
+   dialog ends sharing. Images already received cannot be recalled.
+4. Sticker Smith saves the results together and ends sharing. The gallery
+   shows just the requested stickers. Click an emoji to correct it in the
+   usual editor. **Undo fill** clears unchanged automatic tags and keeps
+   corrections. **Done** returns to the full view and ends batch undo.
+   Skipped stickers stay empty. Automatic tags never train local learning.
+
+For individual approval before saving, use **Review emoji → Agent-assisted**
+instead. You can share the selection or, with no selection, the current
+sticker. Accept, skip or undo each suggestion before saving. Only individually
+confirmed choices can train enabled learning. Leaving this mode ends the
+temporary share. Changing the draft or disconnecting invalidates pending
+requests in either flow.
 
 For a whole pack, **Agent access → Emoji suggestions only** separately permits
 all sticker previews and metadata for the session. Use **Copy emoji request**
@@ -128,6 +136,9 @@ The MCP client calls `inspect_project`, then `preview_stickers` with the
 pack ID, revision and up to six allowed sticker IDs. It can call
 `suggest_emojis` with that revision, a fresh request ID and up to 100
 `{stickerId, emojis}` entries of one to three ranked emoji per sticker.
+For auto-fill, send `complete: true` on the final batch, including an empty
+final batch if necessary. Receiving results for every selected sticker also
+completes the request. Only the desktop can apply the approved selection.
 
 ## Local MCP draft preparation
 
