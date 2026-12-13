@@ -125,6 +125,14 @@ describe("ipc", () => {
     });
   });
 
+  it("keeps review inactive until an MCP client connects", async () => {
+    const host = registerIpc();
+    await expect(
+      hoisted.registeredHandlers.get("review.state")?.({}),
+    ).resolves.toBeNull();
+    expect(() => host.active()).toThrow(/connection changed/);
+  });
+
   it("converts every imported folder item before returning the new pack", async () => {
     registerIpc();
     hoisted.showOpenDialogMock.mockResolvedValueOnce({

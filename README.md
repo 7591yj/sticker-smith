@@ -83,6 +83,101 @@ does not upload media or require model weights.
 See [the offline evaluation guide](scripts/emoji-review.md) for the development
 experiment and the creator study still needed before considering downloads.
 
+## Local MCP draft preparation
+
+You can leave Sticker Smith open. Configure your MCP client to run the
+desktop executable with `--mcp` over stdio. For example, on macOS:
+
+```json
+{
+  "mcpServers": {
+    "sticker-smith": {
+      "command": "/Applications/Sticker Smith.app/Contents/MacOS/Sticker Smith",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+For a checkout, run `pnpm build` first. Set the command to the absolute path
+of the Electron executable and pass the absolute path of `apps/desktop` as
+the first argument, before `--mcp`. Use the same installation and desktop
+profile for both launches.
+
+- When the app is open, the command forwards stdio to the running app over
+  a one-use local pipe. No network port is opened. The desktop remains the
+  only library writer. Only one MCP client can connect at a time.
+- Use **Agent access → Disconnect agent** or stop the client to detach.
+  The open app stays running. Disconnecting revokes access to projects,
+  media and jobs, and expires pending approvals. Draft edits stay on disk.
+  Reconnect and share projects again to continue.
+- When the app is closed, `--mcp` starts it directly. In this mode the app
+  quits when the client closes stdin.
+
+1. After the client connects, open **Agent access** in the sidebar.
+   Check the client name and share only the projects you want
+   the connected client to inspect and edit. Sharing allows metadata and draft
+   changes. A separate checkbox permits `read_media` to return validated
+   converted WebMs, including future conversions in that project. Importing
+   uses a desktop file picker. The client cannot supply a path or read originals.
+2. Use `list_projects` and `inspect_project` for IDs and the current `revision`.
+   Pass `packId`, `revision` and a unique `requestId` to `stage_import`,
+   `rename_draft`, `set_emojis`, `reorder_sticker` and `prepare_release`.
+   Retry an identical call with the same ID. After a conflict, inspect again
+   and use a new ID. Poll `check_job` with the returned `jobId` and inspect
+   after conversion. If interrupted, check the saved draft and use **Repair
+   media** for unfinished conversions. Job and request IDs are session-local.
+3. `validate_draft` and `prepare_release` work offline. Supply the current
+   revision and a Telegram `shortName` for a local pack without one. Mirrors
+   use their existing destination. The draft name becomes the title.
+4. Connect Telegram and open **Review releases**. Review checks the current
+   destination and displays the account, title, cover, ordered media, emoji
+   and removals. Only **Approve and send to Telegram** can execute a plan.
+   Approval is single-use. Plans expire after 15 minutes, on changed access
+   or draft changes. A changed account or remote set requires fresh review.
+   Revoke access in the sidebar. Revocation stops subsequent writes and reads,
+   but cannot recall files already shared or a request already sent.
+
+Approval receipts live in the pack folder as `.review-<plan-id>.json`.
+After an interruption, inspect the draft and request a fresh review. A
+confirmed creation resumes from the existing `.publish-*.json` receipt.
+A `.review-*.pending` marker means an upload may have reached Telegram
+without a local checkpoint. Further reviewed uploads to that destination
+are blocked. Check the set on Telegram before proceeding. If it succeeded,
+sync and reconcile the draft. Only move the marker aside with the app closed
+after confirming the upload did not happen or reconciling it. Keep the
+publication receipt.
+
+### Try it with Codex CLI
+
+From the checkout root in a development shell, build once and start a
+Codex session with Sticker Smith enabled for that session only.
+
+```sh
+pnpm build
+electron="$(cd apps/desktop && node -p "require('electron')")"
+codex -c "mcp_servers.sticker_smith.command=\"$electron\"" \
+      -c "mcp_servers.sticker_smith.args=[\"$PWD/apps/desktop\",\"--mcp\"]"
+```
+
+Leave the desktop open if it is already running from this checkout. Ask
+Codex to use `sticker_smith.list_projects` and approve the tool call if
+prompted. The first result should be empty. In **Agent access**, look for
+`codex-mcp-client`. Share a disposable local project named **Matcha Club**
+with one converted sticker and an emoji. Leave WebM access unchecked.
+Then try this prompt in the same session.
+
+> Use only the Sticker Smith MCP tools. List shared projects, inspect
+> Matcha Club, and rename its draft to Codex Tea Break. Validate it with
+> the short name CodexTeaDemo and prepare a release for desktop review.
+> Stop there. Do not publish anything.
+
+Keep the session open to see **Review releases**. Disconnecting clears
+the pending review and keeps the draft rename. For a persistent setup,
+run `codex mcp add sticker_smith -- "$electron" "$PWD/apps/desktop" --mcp`
+instead of passing the two session options. This can launch the desktop
+when Codex starts. Run `codex mcp remove sticker_smith` to unregister it.
+
 ## Library and recovery
 
 - The app opens version 4 packs. It leaves unsupported and unreadable packs

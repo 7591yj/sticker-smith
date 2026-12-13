@@ -1,0 +1,205 @@
+import { randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import type { ReviewState, StickerPackDetails } from "@sticker-smith/shared";
+import type { LibraryService } from "../services/library/service";
+import type { TelegramService } from "../services/telegram/service";
+import {
+  fingerprint,
+  type InspectedRelease,
+} from "../services/telegram/pack/review";
+
+type Grant = ReviewState["grants"][number];
+type Plan = ReviewState["plans"][number];
+type Pending = {
+  plan: Plan;
+  grant: Grant;
+  draft: string;
+  review?: InspectedRelease;
+};
+
+export class ToolError extends Error {}
+
+export class ReviewSession {
+  private grants = new Map<string, Grant>();
+  private plans = new Map<string, Pending>();
+  private closed = false;
+
+  constructor(
+    readonly library: LibraryService,
+    private telegram: Pick<
+      TelegramService,
+      "inspectRelease" | "sendReviewedRelease"
+    >,
+    readonly notify: (packId?: string) => void,
+  ) {}
+
+  state() {
+    const plans = Array.from(this.plans.values(), ({ plan }) => {
+      if (plan.status === "pending" && Date.now() >= plan.expiresAt)
+        plan.status = "expired";
+      return { ...plan };
+    });
+    return { grants: Array.from(this.grants.values()), plans };
+  }
+
+  close() {
+    this.closed = true;
+    this.revokeAll();
+  }
+
+  revokeAll() {
+    for (const packId of this.grants.keys())
+      this.setAccess({ packId, access: "none" });
+  }
+
+  setAccess(input: Grant) {
+    const { packId, access } = input;
+    if (access === "none") this.grants.delete(packId);
+    else if (!this.closed) this.grants.set(packId, { ...input });
+    this.draftChanged(packId);
+  }
+
+  draftChanged(packId: string) {
+    for (const { plan } of this.plans.values())
+      if (plan.packId === packId && plan.status === "pending")
+        plan.status = "expired";
+    this.notify(packId);
+  }
+
+  shared(packId: string) {
+    return this.grants.has(packId);
+  }
+
+  grant(packId: string) {
+    const grant = this.grants.get(packId);
+    if (!grant)
+      throw new ToolError("Project access required in Sticker Smith.");
+    return grant;
+  }
+
+  check(grant: Grant) {
+    if (this.grants.get(grant.packId) !== grant)
+      throw new ToolError("Access changed.");
+  }
+
+  prepare(grant: Grant, details: StickerPackDetails, shortName: string) {
+    this.check(grant);
+    const draft = fingerprint(details);
+    for (const entry of this.plans.values()) {
+      if (entry.grant !== grant || entry.plan.status !== "pending") continue;
+      if (
+        entry.draft === draft &&
+        entry.plan.shortName === shortName &&
+        Date.now() < entry.plan.expiresAt
+      )
+        return entry.plan;
+      entry.plan.status = "expired";
+    }
+    const plan: Plan = {
+      planId: randomUUID(),
+      packId: grant.packId,
+      title: details.pack.name,
+      shortName,
+      expiresAt: Date.now() + 15 * 60_000,
+      status: "pending",
+    };
+    this.plans.set(plan.planId, { plan, draft, grant });
+    this.notify();
+    return plan;
+  }
+
+  private pending(id: string) {
+    const entry = this.plans.get(id);
+    if (
+      !entry ||
+      entry.plan.status !== "pending" ||
+      Date.now() >= entry.plan.expiresAt
+    )
+      throw Error("Plan no longer available. Prepare a new plan.");
+    this.check(entry.grant);
+    return entry;
+  }
+
+  decline(id: string) {
+    this.pending(id).plan.status = "declined";
+    this.notify();
+  }
+
+  private async current(entry: Pending) {
+    const details = await this.library.getPack(entry.plan.packId);
+    this.pending(entry.plan.planId);
+    if (fingerprint(details) !== entry.draft) {
+      entry.plan.status = "expired";
+      this.notify();
+      throw Error("Draft changed. Prepare a new plan.");
+    }
+    return details;
+  }
+
+  async inspect(id: string) {
+    const entry = this.pending(id);
+    const details = await this.current(entry);
+    const review = await this.telegram.inspectRelease(
+      details,
+      entry.plan.shortName,
+    );
+    await this.current(entry);
+    this.pending(id).review = review;
+    return review.view;
+  }
+
+  async approve(id: string, reviewId: string) {
+    const entry = this.pending(id);
+    const details = await this.current(entry);
+    const { plan, review, grant } = this.pending(id);
+    if (!review || review.view.reviewId !== reviewId)
+      throw Error("Review the destination again.");
+    // Consume the approval synchronously before yielding to a queued Telegram operation.
+    plan.status = "sending";
+    this.notify();
+    const receipt = path.join(details.pack.rootPath, `.review-${id}.json`);
+    const approvedAt = new Date().toISOString();
+    const { account, coverPath, stickers, ...destination } = review.view;
+    const summary = {
+      ...destination,
+      accountHash: fingerprint(review.userId),
+      remote: review.remote,
+      draft: review.draft,
+      stickers: stickers.map(({ hash, action, emojis, before }) => ({
+        hash,
+        action,
+        emojis,
+        before,
+      })),
+    };
+    const save = async () => {
+      const temp = receipt + ".tmp";
+      await fs.writeFile(
+        temp,
+        JSON.stringify({
+          plan,
+          review: summary,
+          approvedAt,
+          at: new Date().toISOString(),
+        }),
+        { mode: 0o600, flush: true },
+      );
+      await fs.rename(temp, receipt);
+    };
+    try {
+      await save();
+      await this.telegram.sendReviewedRelease(plan.packId, review, () => {
+        this.check(grant);
+        if (Date.now() >= plan.expiresAt) throw Error("Approval expired.");
+      });
+      plan.status = "sent";
+    } catch (error) {
+      plan.status = "failed";
+      throw error;
+    } finally {
+      this.notify(plan.packId);
+      await save();
+    }
+  }
+}

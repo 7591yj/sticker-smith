@@ -3,6 +3,10 @@ import type { IpcMainInvokeEvent, OpenDialogOptions } from "electron";
 import path from "node:path";
 
 import {
+  shareSchema,
+  connectionSchema,
+  planSchema,
+  approvalSchema,
   convertSchema,
   createPackSchema,
   deleteStickerSchema,
@@ -16,14 +20,11 @@ import {
   listStickersSchema,
   moveStickerSchema,
   publishLocalPackSchema,
-  reorderStickerSchema,
   renameStickerSchema,
   renameManyStickersSchema,
-  renamePackSchema,
   revealStickerSchema,
   setStickerEmojisSchema,
   setPackTelegramShortNameSchema,
-  setManyStickerEmojisSchema,
   submitTelegramCodeSchema,
   submitTelegramPasswordSchema,
   setTelegramPhoneNumberSchema,
@@ -31,6 +32,8 @@ import {
   setPackIconSchema,
   updateTelegramPackSchema,
 } from "@sticker-smith/shared";
+import { createReviewHost } from "./mcp/host";
+import { draftCommands } from "./draftCommands";
 import { mainProcessDialogStrings } from "./config/windowConfig";
 import { createBroadcastEmitter } from "./ipc/eventBus";
 import { ConverterService } from "./services/converter/service";
@@ -41,6 +44,7 @@ import { TelegramService } from "./services/telegram/service";
 
 const settingsService = new SettingsService();
 const libraryService = new LibraryService(settingsService);
+const drafts = draftCommands(libraryService);
 const shellService = new ShellService(libraryService);
 const converterService = new ConverterService(libraryService);
 const telegramService = new TelegramService(settingsService, libraryService);
@@ -151,7 +155,10 @@ async function importStickerFiles(input: unknown) {
       })
     ).filePaths;
 
-  const result = await libraryService.importFiles(payload.packId, filePaths);
+  const result = await drafts.importFiles({
+    packId: payload.packId,
+    filePaths,
+  });
   reportSkipped(result.skipped);
   return result;
 }
@@ -199,7 +206,12 @@ async function exportStickerFolder(event: IpcMainInvokeEvent, input: unknown) {
   });
 }
 
-function registerTelegramIpc() {
+function registerTelegramIpc(session: ReturnType<typeof createReviewHost>) {
+  function manual<T extends { packId: string }>(input: T) {
+    if (session.shared(input.packId))
+      throw Error("This draft is shared. Review the release in Agent access.");
+    return input;
+  }
   safeHandle("telegram.getState", async () => telegramService.getState());
   safeHandle("telegram.submitTdlibParameters", async (_event, input: unknown) =>
     telegramService.submitTdlibParameters(
@@ -217,8 +229,14 @@ function registerTelegramIpc() {
   safeHandle("telegram.submitPassword", async (_event, input: unknown) =>
     telegramService.submitPassword(submitTelegramPasswordSchema.parse(input)),
   );
-  safeHandle("telegram.logout", async () => telegramService.logout());
-  safeHandle("telegram.reset", async () => telegramService.reset());
+  safeHandle("telegram.logout", async () => {
+    session.revokeAll();
+    return telegramService.logout();
+  });
+  safeHandle("telegram.reset", async () => {
+    session.revokeAll();
+    return telegramService.reset();
+  });
   safeHandle("telegram.syncOwnedPacks", async () =>
     telegramService.syncOwnedPacks(),
   );
@@ -231,10 +249,14 @@ function registerTelegramIpc() {
     ),
   );
   safeHandle("telegram.publishLocalPack", async (_event, input: unknown) =>
-    telegramService.publishLocalPack(publishLocalPackSchema.parse(input)),
+    telegramService.publishLocalPack(
+      manual(publishLocalPackSchema.parse(input)),
+    ),
   );
   safeHandle("telegram.updateTelegramPack", async (_event, input: unknown) =>
-    telegramService.updateTelegramPack(updateTelegramPackSchema.parse(input)),
+    telegramService.updateTelegramPack(
+      manual(updateTelegramPackSchema.parse(input)),
+    ),
   );
 }
 
@@ -263,7 +285,7 @@ function registerPackIpc() {
   );
   safeHandle("packs.createFromDirectory", createPackFromDirectory);
   safeHandle("packs.rename", async (_event, input: unknown) =>
-    libraryService.renamePack(renamePackSchema.parse(input)),
+    drafts.rename(input),
   );
   safeHandle("packs.delete", async (_event, input: unknown) =>
     libraryService.deletePack(deletePackSchema.parse(input)),
@@ -301,10 +323,10 @@ function registerStickerIpc() {
     libraryService.fillEmptyEmojis(fillEmptyEmojisSchema.parse(input)),
   );
   safeHandle("stickers.setEmojisMany", async (_event, input: unknown) =>
-    libraryService.setManyStickerEmojis(setManyStickerEmojisSchema.parse(input)),
+    drafts.setEmojis(input),
   );
   safeHandle("stickers.reorder", async (_event, input: unknown) =>
-    libraryService.reorderSticker(reorderStickerSchema.parse(input)),
+    drafts.reorder(input),
   );
   safeHandle("stickers.move", async (_event, input: unknown) =>
     libraryService.moveSticker(moveStickerSchema.parse(input)),
@@ -321,15 +343,55 @@ function registerStickerIpc() {
   safeHandle("stickers.exportFolder", exportStickerFolder);
 }
 
+function registerReview() {
+  const host = createReviewHost(
+    libraryService,
+    telegramService,
+    converterService,
+    async (name) => {
+      const selected = await dialog.showOpenDialog({
+        title: "Agent import",
+        message: `Choose files to add to “${name}”. The agent receives sticker IDs.`,
+        buttonLabel: "Add to draft",
+        properties: ["openFile", "multiSelections"],
+      });
+      return selected.filePaths;
+    },
+    createBroadcastEmitter("review.changed"),
+  );
+  safeHandle("review.state", () => host.state());
+  safeHandle("review.disconnect", (_event, input: unknown) => {
+    const { connectionId } = connectionSchema.parse(input);
+    const connection = host.active(connectionId);
+    if (connection.attached) connection.close();
+  });
+  safeHandle("review.setAccess", (_event, input: unknown) => {
+    const { connectionId, ...grant } = shareSchema.parse(input);
+    host.active(connectionId).session.setAccess(grant);
+  });
+  safeHandle("review.inspect", (_event, input: unknown) =>
+    host.active().session.inspect(planSchema.parse(input).planId),
+  );
+  safeHandle("review.decline", (_event, input: unknown) =>
+    host.active().session.decline(planSchema.parse(input).planId),
+  );
+  safeHandle("review.approve", (_event, input: unknown) => {
+    const { planId, reviewId } = approvalSchema.parse(input);
+    return host.active().session.approve(planId, reviewId);
+  });
+  return host;
+}
+
 export function registerIpc() {
   converterService.setEventSink(emitConversionEvent);
   telegramService.subscribe(emitTelegramEvent);
-
+  const host = registerReview();
   safeHandle("settings.getConfig", async () => settingsService.getConfig());
-  registerTelegramIpc();
+  registerTelegramIpc(host);
   registerPackIpc();
   registerStickerIpc();
   safeHandle("conversion.convert", async (_event, input: unknown) =>
     converterService.convert(convertSchema.parse(input)),
   );
+  return host;
 }

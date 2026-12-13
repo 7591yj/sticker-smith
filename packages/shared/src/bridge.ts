@@ -26,6 +26,7 @@ import type {
 } from "./types";
 
 export interface StickerSmithApi {
+  review?: import("./review").ReviewApi;
   settings: {
     getConfig: () => Promise<LibraryConfig>;
   };

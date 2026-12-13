@@ -29,6 +29,8 @@ import { TelegramMirrorStore } from "../telegram/mirror/store";
 import { pathExists, sha256ForFile } from "../../utils/fsUtils";
 import { nowIso } from "../../utils/timeUtils";
 
+export type DraftGuard = (revision: string) => void;
+
 type OutputChange = { source: string; target: string; replace?: boolean };
 
 // Keep originals until pack.json commits. A failed commit must leave staged files
@@ -72,11 +74,14 @@ export class LibraryService {
   private async mutatePackRecord(
     packId: string,
     action: (record: StickerPackRecord, rootPath: string, changes: OutputChange[]) => Promise<void> | void,
+    guard?: DraftGuard,
   ) {
     return this.repo.withPackMutationLock(packId, async () => {
       const { record, rootPath } = await this.repo.readPackRecordById(packId);
+      guard?.(record.updatedAt);
       const changes: OutputChange[] = [];
       await action(record, rootPath, changes);
+      guard?.(record.updatedAt);
       compactStickerOrders(record);
       await commitOutputs(changes, () => this.repo.writePackRecord(rootPath, record));
       return hydratePackDetails(record, rootPath);
@@ -121,7 +126,7 @@ export class LibraryService {
     return hydratePackDetails(record, rootPath).pack;
   }
 
-  async renamePack(input: { packId: string; name: string }) {
+  async renamePack(input: { packId: string; name: string }, guard?: DraftGuard) {
     const details = await this.mutatePackRecord(input.packId, (record) => {
       record.name = input.name;
       record.slug = slugify(input.name);
@@ -130,7 +135,7 @@ export class LibraryService {
         record.telegram.title = input.name;
       }
       markTelegramMirrorStale(record);
-    });
+    }, guard);
     return details.pack;
   }
 
@@ -179,6 +184,7 @@ export class LibraryService {
     packId: string,
     filePaths: string[],
     pendingIcon = false,
+    guard?: DraftGuard,
   ): Promise<ImportResult> {
     let result: ImportResult = { imported: [], skipped: [] };
     await this.mutatePackRecord(packId, async (record, rootPath) => {
@@ -189,7 +195,7 @@ export class LibraryService {
         pendingIcon,
       );
       if (result.imported.length) markTelegramMirrorStale(record);
-    });
+    }, guard);
     return result;
   }
 
@@ -218,20 +224,20 @@ export class LibraryService {
     });
   }
 
-  async setManyStickerEmojis(input: { packId: string; stickerIds: string[]; emojis: string[] }) {
+  async setManyStickerEmojis(input: { packId: string; stickerIds: string[]; emojis: string[] }, guard?: DraftGuard) {
     return this.mutatePackRecord(input.packId, (record) => {
       for (const stickerId of [...new Set(input.stickerIds)]) {
         findStickerOrThrow(record, stickerId).emojiList = [...input.emojis];
       }
       markTelegramMirrorStale(record);
-    });
+    }, guard);
   }
 
-  async reorderSticker(input: { packId: string; stickerId: string; beforeStickerId: string | null }) {
+  async reorderSticker(input: { packId: string; stickerId: string; beforeStickerId: string | null }, guard?: DraftGuard) {
     return this.mutatePackRecord(input.packId, (record) => {
       reorderStickers(record, input.stickerId, input.beforeStickerId);
       markTelegramMirrorStale(record);
-    });
+    }, guard);
   }
 
   async deleteSticker(input: { packId: string; stickerId: string }) {
