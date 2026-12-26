@@ -207,6 +207,55 @@ it("redoes multiple changes, rejects stale revisions and clears redo on a new ed
   await expect(library.redo(await current())).rejects.toThrow(/changed/);
 });
 
+it("skips identical export profiles and keeps folder changes through undo and redo", async () => {
+  const { library, packId, reopen } = await setup();
+  await library.saveExportProfile(packId, { folder: "Draft", numbered: false });
+  await library.renamePack({ packId, name: "Renamed" });
+  const last = await library.renamePack({ packId, name: "Published" });
+  await library.undo({ packId, revision: last.updatedAt });
+  const profile = { folder: "Final", numbered: false };
+  const saved = await library.saveExportProfile(packId, profile);
+  const write = vi.spyOn(fs, "writeFile");
+  const copy = vi.spyOn(fs, "copyFile");
+  const repeat = await library.saveExportProfile(packId, { ...profile });
+  expect(write).not.toHaveBeenCalled();
+  expect(copy).not.toHaveBeenCalled();
+  expect(repeat.pack.updatedAt).toBe(saved.pack.updatedAt);
+  expect((await reopen()).pack.exportProfile).toEqual(profile);
+  const undone = await library.undo({ packId, revision: saved.pack.updatedAt });
+  expect(undone.pack).toMatchObject({ name: "Commit", exportProfile: profile });
+  const redone = await library.redo({
+    packId,
+    revision: undone.pack.updatedAt,
+  });
+  expect(redone.pack).toMatchObject({
+    name: "Renamed",
+    exportProfile: profile,
+  });
+  const final = await library.redo({ packId, revision: redone.pack.updatedAt });
+  expect(final.pack).toMatchObject({
+    name: "Published",
+    exportProfile: profile,
+  });
+});
+
+it("compares queued export profiles against the latest numbering choice", async () => {
+  const { library, packId, reopen } = await setup();
+  const profile = { folder: "Proofs", numbered: false };
+  const initial = await library.saveExportProfile(packId, profile);
+  const numbered = { ...profile, numbered: true };
+  const [changed, repeat, restored] = await Promise.all([
+    library.saveExportProfile(packId, numbered),
+    library.saveExportProfile(packId, { ...numbered }),
+    library.saveExportProfile(packId, profile),
+  ]);
+  expect(changed.pack.exportProfile).toEqual(numbered);
+  expect(changed.pack.updatedAt).not.toBe(initial.pack.updatedAt);
+  expect(repeat.pack.updatedAt).toBe(changed.pack.updatedAt);
+  expect(restored.pack.updatedAt).not.toBe(changed.pack.updatedAt);
+  expect((await reopen()).pack.exportProfile).toEqual(profile);
+});
+
 it("preserves converted files through undo and redo when conversion finishes between edits", async () => {
   const { library, packId, inputs, ids, reopen } = await setup();
   const current = async () => ({

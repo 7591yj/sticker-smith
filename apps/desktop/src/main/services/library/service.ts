@@ -209,6 +209,11 @@ export class LibraryService {
     return this.mutatePackRecord(
       packId,
       (record) => {
+        if (
+          record.exportProfile?.folder === profile.folder &&
+          record.exportProfile.numbered === profile.numbered
+        )
+          return false;
         record.exportProfile = profile;
       },
       (snapshot) => {
