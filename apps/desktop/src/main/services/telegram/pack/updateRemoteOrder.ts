@@ -16,10 +16,10 @@ function laterGroupMove(
   const desired = items.map((s) => s.telegram?.stickerId);
   const from = ids.findIndex((id, i) => id !== desired[i]);
   if (from < 0) return;
-  const first = desired[from];
-  if (!first) return;
-  const width = ids.indexOf(first) - from;
   const to = desired.indexOf(ids[from]);
+  let end = ids.length - 1;
+  while (end > from && ids[end] === desired[end]) end--;
+  const width = end - to + 1;
   if (width <= 0 || width >= to - from) return;
   if (
     order.some((s) => !s.stickerId?.trim() || !s.fileId?.trim()) ||
@@ -28,10 +28,11 @@ function laterGroupMove(
   )
     return;
 
-  const moved = ids.splice(from, width);
-  ids.splice(to, 0, ...moved);
-  if (ids.every((id, i) => id === desired[i]))
-    return { from, width, end: to + width - 1 };
+  const selected = new Set(desired.slice(to, end + 1));
+  const moved = ids.filter((id) => selected.has(id));
+  const remaining = ids.filter((id) => !selected.has(id));
+  remaining.splice(to, 0, ...moved);
+  if (remaining.every((id, i) => id === desired[i])) return { moved, end };
 }
 
 export async function reorderRemoteStickers(
@@ -71,7 +72,10 @@ export async function reorderRemoteStickers(
 
   const group = laterGroupMove(order, items);
   if (group) {
-    for (let i = 0; i < group.width; i++) await move(group.from, group.end);
+    for (const id of group.moved) {
+      const index = order.findIndex((s) => s.stickerId === id);
+      await move(index, group.end);
+    }
     return;
   }
   for (const [position, sticker] of items.entries()) {
