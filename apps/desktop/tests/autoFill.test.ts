@@ -353,7 +353,7 @@ mediaTest(
         signal,
         vi.fn(),
       ),
-    ).rejects.toThrow(/changed/);
+    ).rejects.toThrow(/draft changed/);
     expect(
       (await library.getPack(packId)).stickers.map((s) => s.emojiList),
     ).toEqual([["💖"], ["🎉"], [], [], [], [], [], []]);
@@ -361,9 +361,56 @@ mediaTest(
 );
 
 mediaTest(
+  "cancels a fill after suggestions finish but before the locked edit",
+  async () => {
+    const { library, input, packId, before } = await fixture();
+    const abort = new AbortController();
+    vi.spyOn(agents, "askAgent").mockResolvedValue([["😄"]]);
+    const fill = library.fillEmptyEmojis.bind(library);
+    vi.spyOn(library, "fillEmptyEmojis").mockImplementation(
+      (request, guard) => {
+        abort.abort(Error("Cancelled"));
+        return fill(request, guard);
+      },
+    );
+    await expect(
+      autoFill(
+        library,
+        { ...input, stickerIds: input.stickerIds.slice(0, 1) },
+        abort.signal,
+        vi.fn(),
+      ),
+    ).rejects.toThrow("Cancelled");
+    expect(await library.getPack(packId)).toEqual(before);
+  },
+);
+
+mediaTest(
+  "rejects a stale draft even when the agent suggests no emojis",
+  async () => {
+    const { library, input, packId } = await fixture();
+    const fill = vi.spyOn(library, "fillEmptyEmojis");
+    vi.spyOn(agents, "askAgent").mockImplementation(async () => {
+      await library.renamePack({ packId, name: "Renamed" });
+      return [[]];
+    });
+    await expect(
+      autoFill(
+        library,
+        { ...input, stickerIds: input.stickerIds.slice(0, 1) },
+        new AbortController().signal,
+        vi.fn(),
+      ),
+    ).rejects.toThrow(/draft changed/);
+    expect(fill).not.toHaveBeenCalled();
+  },
+);
+
+mediaTest(
   "local text works without weights and never tries a remote agent",
   async () => {
     const { library, input } = await fixture();
+    const getPack = vi.spyOn(library, "getPack");
     vi.stubEnv("STICKER_SMITH_EMOJI_MODEL", "/missing/weights");
     const ask = vi
       .spyOn(agents, "askAgent")
@@ -381,10 +428,15 @@ mediaTest(
       new AbortController().signal,
       vi.fn(),
     );
+    expect(getPack).toHaveBeenCalledOnce();
     expect(result.source).toBe("Local text");
     expect(result.assignments).toEqual(
       input.stickerIds.map((stickerId) => ({ stickerId, emojis: ["🥰"] })),
     );
     expect(ask).not.toHaveBeenCalled();
+    const saved = await library.getPack(input.packId);
+    expect(saved.stickers.slice(1).map((s) => s.emojiList)).toEqual(
+      result.assignments.map((a) => a.emojis),
+    );
   },
 );
