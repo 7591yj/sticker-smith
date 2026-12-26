@@ -106,11 +106,17 @@ export async function importStickerFiles(
 
   const concurrency = Math.min(16, staged.length);
   let nextIndex = 0;
+  let failed = false;
   await Promise.all(
     Array.from({ length: concurrency }, async () => {
-      while (nextIndex < staged.length) {
+      while (!failed && nextIndex < staged.length) {
         const entry = staged[nextIndex++]!;
-        await fs.copyFile(entry.filePath, entry.absolutePath);
+        try {
+          await fs.copyFile(entry.filePath, entry.absolutePath);
+        } catch (error) {
+          failed = true;
+          throw error;
+        }
       }
     }),
   );
