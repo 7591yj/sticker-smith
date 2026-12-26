@@ -229,11 +229,14 @@ it("revocation during the file picker cancels the import without disclosing path
   expect((await library.getPack(packId)).stickers).toEqual([]);
 });
 
-async function ready() {
+async function ready(count = 1) {
   const f = await fixture();
   const file = f.generate("sample.webm", "-t", "0.2", "-c:v", "libvpx-vp9");
   const { packId } = f;
-  const { imported } = await f.library.importFiles(packId, [file]);
+  const { imported } = await f.library.importFiles(
+    packId,
+    Array.from({ length: count }, () => file),
+  );
   const stickerIds = imported.map((s) => s.id);
   const details = await f.converter.convert({ packId, stickerIds });
   f.share();
@@ -247,6 +250,52 @@ async function ready() {
   });
   return { ...f, file, sticker: details.stickers[0]! };
 }
+
+mediaTest(
+  "skips sticker stats for the import picker and final validation revision check",
+  async () => {
+    const { packId, library, call, choose } = await ready(3);
+    const { pack, stickers } = await library.getPack(packId);
+    const revision = pack.updatedAt;
+    const stat = vi.spyOn(fs, "stat");
+    const mediaStats = () =>
+      stickers.map(
+        (item) =>
+          stat.mock.calls.filter(([file]) => file === item.absolutePath).length,
+      );
+
+    await expect(
+      call("stage_import", { packId, revision, requestId: "cancel" }),
+    ).rejects.toThrow("No files selected");
+    expect(choose).toHaveBeenCalledWith(pack.name);
+    expect.soft(mediaStats()).toEqual([0, 0, 0]);
+
+    stat.mockClear();
+    await expect(
+      call("validate_draft", { packId, revision, shortName: "sample_pack" }),
+    ).resolves.toMatchObject({ valid: true });
+    expect(mediaStats()).toEqual([2, 2, 2]);
+  },
+);
+
+mediaTest("rejects stale validation and import requests", async () => {
+  const { packId, library, call, choose } = await ready();
+  const revision = (await library.getPack(packId)).pack.updatedAt;
+  const read = library.getPack.bind(library);
+  vi.spyOn(library, "getPack").mockImplementationOnce(async (...args) => {
+    const details = await read(...args);
+    await library.renamePack({ packId, name: "Desktop" });
+    return details;
+  });
+
+  await expect(
+    call("validate_draft", { packId, revision, shortName: "sample_pack" }),
+  ).rejects.toThrow("Draft changed");
+  await expect(
+    call("stage_import", { packId, revision, requestId: "stale" }),
+  ).rejects.toThrow("Draft changed");
+  expect(choose).not.toHaveBeenCalled();
+});
 
 mediaTest(
   "prepares offline and sends only the reviewed bytes once, even after a lost response and restart",
