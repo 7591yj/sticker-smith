@@ -255,18 +255,21 @@ mediaTest(
   "returns ranked CLI choices for import review without writing to the draft",
   async () => {
     const { library, packId, input, before } = await fixture();
+    const stat = vi.spyOn(fs, "stat");
+    const stickerIds = [...input.stickerIds].reverse();
     const ask = vi
       .spyOn(agents, "askAgent")
       .mockImplementation(async (images) => images.map(() => ["😅", "🥳"]));
     const result = await suggestEmoji(
       library,
-      input,
+      { ...input, stickerIds },
       new AbortController().signal,
       vi.fn(),
     );
+    expect(stat).not.toHaveBeenCalledWith(before.stickers[0]!.absolutePath);
     expect(ask).toHaveBeenCalledTimes(2);
     expect(result.assignments).toEqual(
-      input.stickerIds.map((stickerId) => ({
+      stickerIds.map((stickerId) => ({
         stickerId,
         emojis: ["😅", "🥳"],
       })),

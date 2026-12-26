@@ -286,8 +286,8 @@ export class LibraryService {
   async listPacks(): Promise<StickerPack[]> {
     return this.repo.listPacks();
   }
-  async getPack(packId: string) {
-    return this.withHistory(await this.repo.getPack(packId));
+  async getPack(packId: string, stickerIds?: ReadonlySet<string>) {
+    return this.withHistory(await this.repo.getPack(packId, stickerIds));
   }
   private withHistory(details: StickerPackDetails) {
     const history = this.history.get(details.pack.id);

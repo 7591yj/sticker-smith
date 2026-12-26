@@ -461,9 +461,11 @@ export class PackRepository {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  async getPack(packId: string): Promise<StickerPackDetails> {
+  async getPack(packId: string, stickerIds?: ReadonlySet<string>) {
     const { record, rootPath } = await this.readPackRecordById(packId);
-    return this.verifiedPackDetails(record, rootPath);
+    if (!stickerIds) return this.verifiedPackDetails(record, rootPath);
+    const stickers = await this.verifiedSelection(record, rootPath, stickerIds);
+    return { pack: buildStickerPack(record, rootPath), stickers };
   }
 
   private async verifiedPackDetails(
@@ -480,21 +482,28 @@ export class PackRepository {
     stickerIds: ReadonlySet<string>,
   ) {
     const { record, rootPath } = await this.readPackRecordById(packId);
-    const matches = record.stickers.filter((item) => stickerIds.has(item.id));
-    if (!matches.length) return this.verifiedPackDetails(record, rootPath);
-    const selected = hydrateStickers(matches, rootPath);
-    await this.verifyStickerFiles(selected);
+    const selected = await this.verifiedSelection(record, rootPath, stickerIds);
+    if (!selected.length) return this.verifiedPackDetails(record, rootPath);
     return { pack: buildStickerPack(record, rootPath), selected };
   }
 
   async getPreviewStickers(packId: string, stickerIds: ReadonlySet<string>) {
     const { record, rootPath } = await this.readPackRecordById(packId);
+    const stickers = await this.verifiedSelection(record, rootPath, stickerIds);
+    return { revision: record.updatedAt, stickers };
+  }
+
+  private async verifiedSelection(
+    record: StickerPackRecord,
+    rootPath: string,
+    stickerIds: ReadonlySet<string>,
+  ) {
     const stickers = hydrateStickers(
       record.stickers.filter((item) => stickerIds.has(item.id)),
       rootPath,
     );
     await this.verifyStickerFiles(stickers);
-    return { revision: record.updatedAt, stickers };
+    return stickers;
   }
 
   private async verifyStickerFiles(stickers: StickerItem[]) {
