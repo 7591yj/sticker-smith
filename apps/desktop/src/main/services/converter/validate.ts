@@ -251,8 +251,9 @@ export async function validatePackFiles(details: StickerPackDetails) {
   const backend = await resolveBackendCommand();
   const concurrency = 16;
   let nextIndex = 0;
+  let failed = false;
   async function worker() {
-    while (nextIndex < details.stickers.length) {
+    while (!failed && nextIndex < details.stickers.length) {
       const sticker = details.stickers[nextIndex++]!;
       try {
         if (sticker.downloadState && sticker.downloadState !== "ready")
@@ -267,6 +268,7 @@ export async function validatePackFiles(details: StickerPackDetails) {
         if (!sticker.sha256 || sticker.sha256 !== sha256)
           throw Error("File has changed since import");
       } catch (error) {
+        failed = true;
         throw Error(
           `${sticker.originalFileName ?? sticker.relativePath} needs repair. ${error instanceof Error ? error.message : String(error)}`,
         );

@@ -48,6 +48,22 @@ it("keeps monotonic job totals beyond the history limit and ignores a late compl
   ).toEqual([{ jobId: "b", type: "job_started", taskCount: 2 }]);
 });
 
+it("stops starting file checks as soon as a sticker is unavailable", async () => {
+  const { library, root } = await createTestLibrary();
+  const pack = await library.createPack({ name: "Unavailable" });
+  const source = path.join(root, "missing.webm");
+  await fs.writeFile(source, "unconverted");
+  const { imported } = await library.importFiles(pack.id, [source, source]);
+  const next = imported[1]!;
+  next.downloadState = "ready";
+  const stat = vi.spyOn(fs, "stat");
+
+  await expect(validatePackFiles({ pack, stickers: imported })).rejects.toThrow(
+    "missing.webm needs repair. File is unavailable",
+  );
+  expect(stat).not.toHaveBeenCalledWith(next.absolutePath);
+});
+
 mediaTest(
   "converts PNG and MP4, preserves sources and edits, exports only validated members and skips re-encoding WebM",
   async () => {
