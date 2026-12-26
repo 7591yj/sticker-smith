@@ -705,10 +705,18 @@ export class LibraryService {
     if (!stickerIds.length) return;
     return this.mutatePackRecord(packId, (record) => {
       const ids = new Set(stickerIds);
+      let changed = false;
       for (const sticker of record.stickers) {
-        if (ids.has(sticker.id) && sticker.downloadState !== "ready")
-          sticker.downloadState = "failed";
+        if (
+          !ids.has(sticker.id) ||
+          sticker.downloadState === "ready" ||
+          sticker.downloadState === "failed"
+        )
+          continue;
+        sticker.downloadState = "failed";
+        changed = true;
       }
+      if (!changed) return false;
     });
   }
 

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import fs from "node:fs/promises";
 import path from "node:path";
+import { stickerPackRecordSchema } from "@sticker-smith/shared";
 import { expect, it, vi } from "vitest";
 import { LibraryService } from "../src/main/services/library/service";
 import { createTestLibrary } from "./testLibrary";
@@ -86,6 +87,38 @@ it("rolls back replacements on manifest failure and can retry after a sticker di
     await fs.readFile((await reopen()).stickers[0]!.absolutePath, "utf8"),
   ).toBe("new");
 });
+
+it("keeps the revision and undo history when conversion failures target ready or absent stickers", async () => {
+  const { library, packId, ids, reopen } = await setup();
+  const pack = await library.renamePack({ packId, name: "Renamed" });
+  const write = vi.spyOn(fs, "writeFile");
+  await library.recordConversionFailures(packId, [...ids, "absent"]);
+  expect(write).not.toHaveBeenCalled();
+  expect((await reopen()).pack.updatedAt).toBe(pack.updatedAt);
+  const undone = await library.undo({ packId, revision: pack.updatedAt });
+  expect(undone.pack.name).toBe("Commit");
+});
+
+it.each([undefined, "missing", "queued", "downloading"] as const)(
+  "persists a conversion failure from %s only once",
+  async (state) => {
+    const { library, packId, ids, manifest, reopen } = await setup();
+    const record = stickerPackRecordSchema.parse(
+      JSON.parse(await fs.readFile(manifest, "utf8")),
+    );
+    record.stickers[1]!.downloadState = state;
+    record.stickers[2]!.downloadState = "missing";
+    await fs.writeFile(manifest, JSON.stringify(record));
+    const write = vi.spyOn(fs, "writeFile");
+    const targets = [ids[0]!, ids[1]!, "absent"];
+    await library.recordConversionFailures(packId, targets);
+    expect((await reopen()).stickers.map((item) => item.downloadState)).toEqual(
+      ["ready", "failed", "missing"],
+    );
+    await library.recordConversionFailures(packId, targets);
+    expect(write).toHaveBeenCalledTimes(1);
+  },
+);
 
 it("fills only untouched imports and undoes the whole automatic edit in one step", async () => {
   const { library, packId, ids, reopen } = await setup();
