@@ -74,6 +74,63 @@ it.each([
   },
 );
 
+it.each([
+  { size: 120, selected: [0, 2], to: 118 },
+  { size: 7, selected: [0, 2], to: 4 },
+  { size: 12, selected: [1, 4, 6], to: 7 },
+])(
+  "moves only the selected stickers $selected to position $to",
+  async ({ size, selected, to }) => {
+    const ids = Array.from({ length: size }, (_, i) => i);
+    const desired = ids.filter((id) => !selected.includes(id));
+    desired.splice(to, 0, ...selected);
+    const { run, write, beforeWrite, checkpoint, snapshots } = fixture(desired);
+    const live = ids.slice();
+    const expected: number[][] = [];
+    for (const id of selected) {
+      live.splice(
+        to + selected.length - 1,
+        0,
+        ...live.splice(live.indexOf(id), 1),
+      );
+      expected.push(desired.map((sticker) => live.indexOf(sticker)));
+    }
+    await run();
+    expect(write.mock.calls).toEqual(
+      selected.map((id) => [
+        { fileId: `file-${id}`, position: to + selected.length - 1 },
+      ]),
+    );
+    expect(beforeWrite).toHaveBeenCalledTimes(selected.length);
+    expect(checkpoint).toHaveBeenCalledTimes(selected.length);
+    expect(snapshots).toEqual(expected);
+  },
+);
+
+it("resumes a sparse selection from the live order after a failed write", async () => {
+  const { run, write, remote, snapshots } = fixture([1, 3, 4, 5, 0, 2, 6]);
+  write
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(Error("offline"));
+  await expect(run()).rejects.toThrow("offline");
+  expect(snapshots).toEqual([[0, 2, 3, 4, 5, 1, 6]]);
+  remote.stickers.splice(5, 0, ...remote.stickers.splice(0, 1));
+  await run();
+  expect(write.mock.calls).toEqual([
+    [{ fileId: "file-0", position: 5 }],
+    [{ fileId: "file-2", position: 5 }],
+    [{ fileId: "file-2", position: 5 }],
+  ]);
+  expect(snapshots[1]).toEqual([0, 1, 2, 3, 4, 5, 6]);
+});
+
+it("keeps forward moves when the selected stickers also change order", async () => {
+  const { run, write, positions } = fixture([1, 3, 5, 6, 0, 4, 2]);
+  await run();
+  expect(write).toHaveBeenNthCalledWith(1, { fileId: "file-1", position: 0 });
+  expect(positions()).toEqual([0, 1, 2, 3, 4, 5, 6]);
+});
+
 it("resumes a group drag after the second write fails", async () => {
   const { run, remote, beforeWrite, write, snapshots } = fixture([
     2, 3, 4, 0, 1,
