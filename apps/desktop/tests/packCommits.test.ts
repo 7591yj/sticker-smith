@@ -32,6 +32,34 @@ async function setup() {
   };
 }
 
+it.each([{ files: [] }, { files: ["notes.txt", "info.pdf"] }])(
+  "preserves the revision, backup and undo when importing $files",
+  async ({ files }) => {
+    const { library } = await createTestLibrary();
+    const { id: packId, rootPath } = await library.createPack({
+      name: "Original",
+    });
+    const { updatedAt: revision } = await library.renamePack({
+      packId,
+      name: "Renamed",
+    });
+    const backup = path.join(rootPath, "pack.json.bak");
+    const before = await fs.readFile(backup, "utf8");
+    const guard = vi.fn();
+
+    expect(await library.importFiles(packId, files, false, guard)).toEqual({
+      imported: [],
+      skipped: files,
+    });
+    expect(guard).toHaveBeenCalledWith(revision);
+    expect((await library.getPack(packId)).pack.updatedAt).toBe(revision);
+    expect(await fs.readFile(backup, "utf8")).toBe(before);
+    expect((await library.undo({ packId, revision })).pack.name).toBe(
+      "Original",
+    );
+  },
+);
+
 it("keeps the last valid backup through a failed save after recovery", async () => {
   const { library, packId, reopen, manifest } = await setup();
   await library.renamePack({ packId, name: "Second" });
