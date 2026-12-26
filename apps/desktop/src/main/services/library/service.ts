@@ -106,7 +106,7 @@ export class LibraryService {
       record: StickerPackRecord,
       rootPath: string,
       changes: OutputChange[],
-    ) => Promise<void> | void | false,
+    ) => Promise<void | false> | void | false,
     historyAction?: Edit | UpdateSnapshot | "publication",
     guard?: DraftGuard,
   ) {
@@ -421,7 +421,8 @@ export class LibraryService {
           filePaths,
           pendingIcon,
         );
-        if (result.imported.length) markTelegramMirrorStale(record);
+        if (!result.imported.length) return false;
+        markTelegramMirrorStale(record);
       },
       undefined,
       guard,
