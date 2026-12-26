@@ -139,7 +139,8 @@ export class ShellService {
             : `sticker-${String(++index).padStart(3, "0")}.webm`
           : sticker.relativePath;
         const target = path.join(targetRoot, name);
-        await fs.mkdir(path.dirname(target), { recursive: true });
+        const parent = path.dirname(target);
+        if (parent !== targetRoot) await fs.mkdir(parent, { recursive: true });
         await fs.copyFile(
           sticker.absolutePath,
           target,
