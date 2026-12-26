@@ -191,6 +191,8 @@ const stickerSmith: StickerSmithApi = {
   conversion: {
     convert: (input: ConvertInput) =>
       ipcRenderer.invoke("conversion.convert", input),
+    convertSelected: (input) =>
+      ipcRenderer.invoke("conversion.convertSelected", input),
     subscribe: (listener: (event: ConversionJobEvent) => void) => {
       const wrapped = (_event: unknown, payload: ConversionJobEvent) => {
         listener(payload);

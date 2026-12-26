@@ -228,6 +228,35 @@ describe("ipc", () => {
       stickerIds: ["sky", "moon"],
     });
   });
+
+  it("scopes conversion results only on the selected media channel", async () => {
+    registerIpc();
+    const { convert } = hoisted.converterService;
+    const trim = { start: 0.25, end: 0.75 };
+    const input = { packId: "draft", stickerIds: ["clip"], trim };
+    const details = {
+      pack: { id: "draft" },
+      stickers: [{ id: "clip", trim, absolutePath: "/tmp/clip.webm" }],
+    };
+    convert.mockResolvedValueOnce(details).mockResolvedValueOnce(details);
+
+    const full = hoisted.registeredHandlers.get("conversion.convert")!;
+    const selected = hoisted.registeredHandlers.get(
+      "conversion.convertSelected",
+    )!;
+    await expect(
+      full({}, { ...input, returnSelectedOnly: true }),
+    ).resolves.toEqual(details);
+    expect(convert).toHaveBeenNthCalledWith(1, input);
+
+    await expect(
+      selected({}, { ...input, returnSelectedOnly: false }),
+    ).resolves.toEqual([{ id: "clip", trim }]);
+    expect(convert).toHaveBeenNthCalledWith(2, input, {
+      returnSelectedOnly: true,
+    });
+  });
+
   it("broadcasts events to every open window", () => {
     const payload = { type: "job_started", jobId: "job-1" };
 

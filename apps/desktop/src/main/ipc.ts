@@ -91,6 +91,7 @@ function safeHandle<TArgs extends unknown[], TResult>(
         [
           "stickers.exportFolder",
           "conversion.convert",
+          "conversion.convertSelected",
           "packs.createFromFiles",
           "packs.createFromDirectory",
           "packs.chooseIcon",
@@ -535,5 +536,12 @@ export function registerIpc(onAgentConnection?: (connected: boolean) => void) {
   safeHandle("conversion.convert", async (_event, input: unknown) =>
     converterService.convert(convertSchema.parse(input)),
   );
+  safeHandle("conversion.convertSelected", async (_event, input: unknown) => {
+    const { stickers } = await converterService.convert(
+      convertSchema.parse(input),
+      { returnSelectedOnly: true },
+    );
+    return stickers.map(({ id, trim }) => ({ id, trim }));
+  });
   return host;
 }

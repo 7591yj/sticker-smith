@@ -66,7 +66,7 @@ export function PackPanelLoaded(
             size="small"
             onClick={() =>
               void window.stickerSmith.conversion
-                .convert({ packId: pack.id, stickerIds: retryIds })
+                .convertSelected({ packId: pack.id, stickerIds: retryIds })
                 .then(refresh)
             }
           >
