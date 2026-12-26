@@ -45,28 +45,54 @@ function fixture(desired: number[]) {
 }
 
 it.each([
-  { size: 120, from: 0, to: 119 },
-  { size: 8, from: 2, to: 6 },
+  { size: 120, from: 0, to: 119, width: 1 },
+  { size: 8, from: 2, to: 6, width: 1 },
+  { size: 120, from: 0, to: 118, width: 2 },
+  { size: 12, from: 2, to: 8, width: 3 },
 ])(
-  "moves $from to $to in one reviewed, checkpointed write",
-  async ({ size, from, to }) => {
+  "moves $width stickers from $from to $to with one checkpoint each",
+  async ({ size, from, to, width }) => {
     const ids = Array.from({ length: size }, (_, i) => i);
     const desired = ids.slice();
-    desired.splice(to, 0, ...desired.splice(from, 1));
+    desired.splice(to, 0, ...desired.splice(from, width));
     const { run, remote, beforeWrite, write, checkpoint, snapshots } =
       fixture(desired);
-    await run();
-    expect(beforeWrite).toHaveBeenCalledTimes(1);
-    expect(beforeWrite).toHaveBeenCalledBefore(write);
-    expect(write).toHaveBeenCalledExactlyOnceWith({
-      fileId: `file-${from}`,
-      position: to,
+    const live = ids.slice();
+    write.mockImplementation(async ({ fileId, position }) => {
+      const index = live.findIndex((id) => fileId === `file-${id}`);
+      expect(index).toBe(from);
+      expect(beforeWrite).toHaveBeenCalledTimes(write.mock.calls.length);
+      expect(checkpoint).toHaveBeenCalledTimes(write.mock.calls.length - 1);
+      live.splice(position, 0, ...live.splice(index, 1));
     });
-    expect(write).toHaveBeenCalledBefore(checkpoint);
-    expect(snapshots).toEqual([ids]);
+    await run();
+    expect(write).toHaveBeenCalledTimes(width);
+    expect(checkpoint).toHaveBeenCalledTimes(width);
+    expect(snapshots.at(-1)).toEqual(ids);
+    expect(live).toEqual(desired);
     expect(remote.stickers.map((s) => s.stickerId)).toEqual(ids.map(String));
   },
 );
+
+it("resumes a group drag after the second write fails", async () => {
+  const { run, remote, beforeWrite, write, snapshots } = fixture([
+    2, 3, 4, 0, 1,
+  ]);
+  write
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(Error("offline"));
+  await expect(run()).rejects.toThrow("offline");
+  expect(snapshots).toEqual([[1, 2, 3, 4, 0]]);
+  remote.stickers.push(...remote.stickers.splice(0, 1));
+  await run();
+  expect(beforeWrite).toHaveBeenCalledTimes(3);
+  expect(write.mock.calls).toEqual([
+    [{ fileId: "file-0", position: 4 }],
+    [{ fileId: "file-1", position: 4 }],
+    [{ fileId: "file-1", position: 4 }],
+  ]);
+  expect(snapshots[1]).toEqual([0, 1, 2, 3, 4]);
+});
 
 it("keeps forward moves and intermediate checkpoints for a second edit", async () => {
   const { run, write, beforeWrite, snapshots } = fixture([1, 2, 0, 4, 3]);
