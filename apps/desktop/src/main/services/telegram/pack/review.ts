@@ -213,8 +213,8 @@ export async function sendReviewedRelease(
       async beforeWrite(upload) {
         if ((await account(options)).id !== approved.userId)
           throw Error("Telegram account changed. Review again.");
-        const current = await options.libraryService.getPack(packId);
-        if (current.pack.updatedAt !== details.pack.updatedAt)
+        const revision = await options.libraryService.getPackRevision(packId);
+        if (revision !== details.pack.updatedAt)
           throw Error("Draft changed. Review again.");
         checkAccess();
         // A crash between a send and its checkpoint has an unknown outcome.
