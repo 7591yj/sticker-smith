@@ -4,12 +4,14 @@ import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { createTestLibrary, tags, mediaTest } from "./testLibrary";
 import {
+  compareProject,
   loadReview,
   resolveReview,
 } from "../src/main/services/telegram/pack/projectReview";
 import type { SettingsService } from "../src/main/services/settingsService";
 import { LibraryService } from "../src/main/services/library/service";
 import { ConverterService } from "../src/main/services/converter/service";
+import { TelegramService } from "../src/main/services/telegram/service";
 import { TelegramMirrorService } from "../src/main/services/telegram/mirror/service";
 import { mapStickerSet } from "../src/main/services/telegram/tdlib/stickerMapping";
 import { TelegramTdlibStickerService } from "../src/main/services/telegram/tdlib/stickers";
@@ -367,6 +369,66 @@ mediaTest(
   },
   60000,
 );
+
+it("reviews the latest manifest without checking files until resolving conflicts", async () => {
+  const { root, settings, library } = await createTestLibrary();
+  const tdlibService = new TelegramTdlibService();
+  const telegram = new TelegramService(settings, library, { tdlibService });
+  vi.spyOn(
+    TelegramAuthService.prototype,
+    "requireConnectedState",
+  ).mockResolvedValue({
+    ...createDefaultState(),
+    sessionUser: { id: 42, username: null, displayName: "Fixture" },
+  });
+  const remote = remoteSet();
+  vi.spyOn(tdlibService, "getStickerSet").mockResolvedValue(remote);
+  const { record } = await new TelegramMirrorService(library).upsertStickerSet({
+    stickerSet: remote,
+    thumbnailPath: null,
+  });
+  const packId = record.id;
+  const sourceFilePath = path.join(root, "sample.webm");
+  await fs.writeFile(sourceFilePath, "fixture");
+  for (const item of record.stickers)
+    await library.writeTelegramStickerFile({
+      packId,
+      stickerId: item.id,
+      sourceFilePath,
+    });
+
+  const initial = await library.getPack(packId);
+  const stat = vi.spyOn(fs, "stat");
+  const mediaStats = () =>
+    stat.mock.calls.filter(([file]) => String(file).endsWith(".webm"));
+  expect(await telegram.review(packId)).toEqual(
+    compareProject(initial, remote),
+  );
+  expect(mediaStats()).toHaveLength(0);
+
+  await fs.unlink(initial.stickers[0]!.absolutePath);
+  const other = new LibraryService(settings);
+  await other.setStickerEmojis({
+    packId,
+    stickerId: record.stickers[1]!.id,
+    emojis: ["🎉"],
+  });
+  remote.title = "Changed on Telegram";
+  const expected = compareProject(await other.getPack(packId), remote);
+  stat.mockClear();
+  const review = await telegram.review(packId);
+  expect(review).toEqual(expected);
+  expect(mediaStats()).toHaveLength(0);
+
+  const resolved = await telegram.resolveReview({
+    packId,
+    revision: review.revision,
+    fingerprint: review.fingerprint,
+    choices: { title: "telegram" },
+  });
+  expect(mediaStats()).toHaveLength(2);
+  expect(resolved.stickers[0]!.downloadState).toBe("missing");
+});
 
 it("creates the full set in one request and rejects an unconfirmed result", async () => {
   const { root } = await createTestLibrary();

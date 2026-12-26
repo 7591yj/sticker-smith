@@ -259,6 +259,11 @@ export class LibraryService {
     );
   }
 
+  async getReviewManifest(packId: string) {
+    const { record, rootPath } = await this.repo.readPackRecordById(packId);
+    return hydratePackDetails(record, rootPath);
+  }
+
   // Commit a main-process review plan only if the source still matches the review.
   saveReviewedProject(
     details: StickerPackDetails,
