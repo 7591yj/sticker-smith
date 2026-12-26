@@ -45,7 +45,7 @@ function selection(
 }
 
 export async function suggestEmoji(
-  library: Pick<LibraryService, "getPack">,
+  library: Pick<LibraryService, "getPack" | "getPreviewStickers">,
   input: AutoFillInput,
   signal: AbortSignal,
   progress: (completed: number) => void,
@@ -128,7 +128,10 @@ export async function suggestEmoji(
 }
 
 export async function autoFill(
-  library: Pick<LibraryService, "getPack" | "fillEmptyEmojis">,
+  library: Pick<
+    LibraryService,
+    "getPack" | "getPreviewStickers" | "fillEmptyEmojis"
+  >,
   input: AutoFillInput,
   signal: AbortSignal,
   progress: (completed: number) => void,

@@ -7,7 +7,7 @@ import type { LibraryService } from "../services/library/service";
 // An import sends only numbered preview strips. It never grants the client
 // access to the project, the sticker IDs or the tools that change the draft.
 export async function sampleImport(
-  library: Pick<LibraryService, "getPack">,
+  library: Pick<LibraryService, "getPack" | "getPreviewStickers">,
   server: Pick<Server, "createMessage">,
   {
     packId,

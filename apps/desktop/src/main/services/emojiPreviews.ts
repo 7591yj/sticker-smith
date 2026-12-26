@@ -79,17 +79,18 @@ export async function previewStrip(
 // during inference only disqualifies the individual items that changed.
 // Explicit manual fills still require the entire approved revision.
 export async function preparePreviewBatch(
-  library: Pick<LibraryService, "getPack">,
+  library: Pick<LibraryService, "getPreviewStickers">,
   original: StickerPackDetails,
   targets: StickerItem[],
   signal: AbortSignal,
   strict: boolean,
 ) {
+  const ids = new Set(targets.map((item) => item.id));
   async function eligible() {
     signal.throwIfAborted();
-    const latest = await library.getPack(original.pack.id);
+    const latest = await library.getPreviewStickers(original.pack.id, ids);
     signal.throwIfAborted();
-    if (strict && latest.pack.updatedAt !== original.pack.updatedAt)
+    if (strict && latest.revision !== original.pack.updatedAt)
       throw Error("The draft changed. Select the stickers again.");
     const byId = new Map(latest.stickers.map((item) => [item.id, item]));
     return targets.flatMap((target) => {

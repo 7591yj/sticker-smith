@@ -297,6 +297,9 @@ export class LibraryService {
     }
     return details;
   }
+  getPreviewStickers(packId: string, stickerIds: ReadonlySet<string>) {
+    return this.repo.getPreviewStickers(packId, stickerIds);
+  }
   async findPackByTelegramStickerSetId(stickerSetId: string) {
     return this.repo.findPackByTelegramStickerSetId(stickerSetId);
   }
