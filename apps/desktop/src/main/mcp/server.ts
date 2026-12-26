@@ -177,7 +177,10 @@ export function createDraftServer(
       !(preview && (grant.access === "suggest" || grant.access === "selected"))
     )
       throw new ToolError("Media permission required in Sticker Smith.");
-    const details = await library.getPack(grant.packId);
+    const details = await library.getPack(
+      grant.packId,
+      new Set(grant.access === "selected" ? grant.stickerIds : [stickerId]),
+    );
     const visible = session.visibleStickers(grant, details);
     if (preview) guard(grant, preview.revision)(details.pack.updatedAt);
     const item = visible.find((s) => s.id === stickerId);
@@ -231,7 +234,10 @@ export function createDraftServer(
           session.check(grant);
         }
         if (grant.access === "selected")
-          session.visibleStickers(grant, await library.getPack(packId));
+          session.visibleStickers(
+            grant,
+            await library.getPack(packId, new Set(grant.stickerIds)),
+          );
         return { content };
       } catch (error) {
         return failure(error);
