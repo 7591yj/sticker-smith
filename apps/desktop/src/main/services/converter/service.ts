@@ -46,8 +46,8 @@ export class ConverterService {
     this.eventSink = eventSink;
   }
 
-  convert(input: ConvertInput) {
-    const job = this.queue.then(() => this.runJob(input));
+  convert(input: ConvertInput, { returnSelectedOnly = false } = {}) {
+    const job = this.queue.then(() => this.runJob(input, returnSelectedOnly));
     this.queue = job.then(
       () => undefined,
       () => undefined,
@@ -55,7 +55,10 @@ export class ConverterService {
     return job;
   }
 
-  private async runJob({ packId, stickerIds, trim }: ConvertInput) {
+  private async runJob(
+    { packId, stickerIds, trim }: ConvertInput,
+    returnSelectedOnly: boolean,
+  ) {
     if (trim !== undefined && stickerIds.length !== 1)
       throw Error("Trim one sticker at a time.");
     const context = await this.libraryService.getConversionContext(
@@ -299,6 +302,9 @@ export class ConverterService {
           .rm(stage, { force: true, recursive: true })
           .catch(console.error);
     }
-    return this.libraryService.getPack(packId);
+    return this.libraryService.getPack(
+      packId,
+      returnSelectedOnly ? new Set(stickerIds) : undefined,
+    );
   }
 }

@@ -309,7 +309,7 @@ export function createDraftServer(
         jobs.set(jobId, job);
         session.draftChanged(packId);
         void converter
-          .convert({ packId, stickerIds })
+          .convert({ packId, stickerIds }, { returnSelectedOnly: true })
           .then((details) => {
             job.status = stickerIds.every((id) =>
               details.stickers.some(
