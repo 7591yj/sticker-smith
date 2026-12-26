@@ -708,6 +708,74 @@ it("accepts only current untagged proposals and clears them when access changes"
 });
 
 mediaTest(
+  "checks proposed sticker files or the full shared selection through completion",
+  async () => {
+    const { library, packId, session, call, share, generate, converter } =
+      await fixture();
+    const file = generate("asset.webm", "-t", "0.2", "-c:v", "libvpx-vp9");
+    const { imported } = await library.importFiles(packId, [file, file, file]);
+    const { pack, stickers } = await converter.convert({
+      packId,
+      stickerIds: imported.map((item) => item.id),
+    });
+    const [, target, other] = stickers;
+    const revision = pack.updatedAt;
+    const propose = (requestId: string, ids: string[], complete = false) =>
+      call("suggest_emojis", {
+        packId,
+        revision,
+        requestId,
+        suggestions: ids.map((stickerId) => ({ stickerId, emojis: ["😃"] })),
+        complete,
+      });
+    const stat = vi.spyOn(fs, "stat");
+    const checkStats = (expected: number[]) => {
+      const counts = stickers.map(
+        (item) =>
+          stat.mock.calls.filter(([file]) => file === item.absolutePath).length,
+      );
+      expect.soft(counts).toEqual(expected);
+      stat.mockClear();
+    };
+
+    share("suggest");
+    await call("inspect_project", { packId });
+    checkStats([1, 1, 1]);
+    await propose("project", [target.id]);
+    checkStats([0, 1, 0]);
+    await expect(propose("unknown", [target.id, "unknown"])).rejects.toThrow(
+      /untagged/,
+    );
+    checkStats([0, 1, 0]);
+
+    share("none");
+    session.setAccess({
+      packId,
+      revision,
+      access: "selected",
+      stickerIds: [other.id, target.id],
+      fillLimit: 1,
+    });
+    expect(await call("inspect_project", { packId })).toMatchObject({
+      stickers: [
+        { stickerId: target.id, order: 0 },
+        { stickerId: other.id, order: 1 },
+      ],
+    });
+    checkStats([0, 1, 1]);
+    await propose("selection", [target.id]);
+    checkStats([0, 1, 1]);
+    await fs.appendFile(other.absolutePath, "changed");
+    await expect(propose("complete", [], true)).rejects.toThrow(
+      /Selection expired/,
+    );
+    checkStats([0, 1, 1]);
+    expect(session.shared(packId)).toBe(false);
+    expect(session.state().emojiSuggestions).toEqual([]);
+  },
+);
+
+mediaTest(
   "returns native PNG frames only with media access and the original hash",
   async () => {
     const { packId, library, share, sticker, client } = await ready();
