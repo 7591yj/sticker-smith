@@ -1,4 +1,5 @@
 // @vitest-environment node
+import fs from "node:fs/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -15,14 +16,19 @@ mediaTest(
     const { id: packId } = await library.createPack({
       name: "Private project",
     });
-    const { imported } = await library.importFiles(packId, [
-      generate("private-file.webm", "-t", "0.2", "-c:v", "libvpx-vp9"),
-    ]);
-    const stickerIds = imported.map((s) => s.id);
-    const { pack } = await new ConverterService(library).convert({
+    const file = generate(
+      "private-file.webm",
+      "-t",
+      "0.2",
+      "-c:v",
+      "libvpx-vp9",
+    );
+    const { imported } = await library.importFiles(packId, [file, file]);
+    const { pack, stickers } = await new ConverterService(library).convert({
       packId,
-      stickerIds,
+      stickerIds: imported.map((s) => s.id),
     });
+    const stickerIds = [stickers[0]!.id];
     const client = new Client(
       { name: "test", version: "1" },
       { capabilities: { sampling: {} } },
@@ -58,9 +64,11 @@ mediaTest(
     };
     const run = (signal = new AbortController().signal) =>
       sampleImport(library, server, request, signal);
+    const stat = vi.spyOn(fs, "stat");
     expect(await run()).toEqual([
       { stickerId: stickerIds[0], emojis: ["😄", "🥳"] },
     ]);
+    expect(stat).not.toHaveBeenCalledWith(stickers[1]!.absolutePath);
     expect((await library.getPack(packId)).stickers[0].emojiList).toEqual([]);
     answer.mockReturnValueOnce('{"1":["invalid"]}');
     await expect(run()).rejects.toThrow();

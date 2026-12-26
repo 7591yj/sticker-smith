@@ -312,10 +312,8 @@ it("checks only requested preview files against the latest manifest", async () =
   await fs.unlink(stickers[2].absolutePath);
 
   const stat = vi.spyOn(fs, "stat");
-  const preview = await library.getPreviewStickers(
-    packId,
-    new Set([ids[0], ids[1], "unknown"]),
-  );
+  const selection = new Set([ids[0], ids[1], "unknown"]);
+  const preview = await library.getPreviewStickers(packId, selection);
   expect(preview).toMatchObject({
     revision: record.updatedAt,
     stickers: [
@@ -323,8 +321,12 @@ it("checks only requested preview files against the latest manifest", async () =
       { id: ids[1], downloadState: "failed" },
     ],
   });
+  const scoped = await library.getPack(packId, selection);
+  expect(scoped.stickers).toEqual(preview.stickers);
+  expect((await library.getPack(packId, new Set())).stickers).toEqual([]);
   expect(stat).not.toHaveBeenCalledWith(stickers[2].absolutePath);
   const full = await library.getPack(packId);
+  expect(scoped.pack).toEqual(full.pack);
   expect(full.stickers.slice(0, 2)).toEqual(preview.stickers);
   expect(full.stickers[2].downloadState).toBe("missing");
 });

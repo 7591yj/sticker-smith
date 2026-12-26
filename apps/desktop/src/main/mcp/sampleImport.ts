@@ -16,7 +16,7 @@ export async function sampleImport(
   }: NonNullable<Parameters<ReviewApi["sampleImport"]>[0]>,
   signal: AbortSignal,
 ) {
-  const details = await library.getPack(packId);
+  const details = await library.getPack(packId, new Set(stickerIds));
   signal.throwIfAborted();
   if (details.pack.updatedAt !== revision) throw Error("The draft changed.");
   const byId = new Map(details.stickers.map((s) => [s.id, s]));
