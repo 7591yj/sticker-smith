@@ -111,6 +111,40 @@ it("keeps drafts on sync, partial inventory, error, restart, and account switch"
   expect(() => assertRemoteBaseline(details, remote)).toThrow(/changed/);
 });
 
+it("restores drafts and finishes without listing packs when Telegram returns no sets", async () => {
+  const { settings, library } = await createTestLibrary();
+  const { syncService, client, emit } = fakeSession(settings, library);
+  const restore = vi.spyOn(library, "restoreTelegramDrafts");
+  const fetchSets = vi
+    .spyOn(client, "getOwnedStickerSets")
+    .mockResolvedValue([]);
+  const list = vi.spyOn(library, "listPacks");
+
+  await syncService.syncOwnedPacks();
+
+  expect(restore).toHaveBeenCalledExactlyOnceWith(42);
+  expect(fetchSets).toHaveBeenCalledTimes(1);
+  expect(list).not.toHaveBeenCalled();
+  expect(emit.mock.calls).toEqual([
+    [{ type: "sync_started" }],
+    [{ type: "sync_finished", packIds: [] }],
+  ]);
+});
+
+it("propagates library errors when Telegram returns owned sets", async () => {
+  const { settings, library } = await createTestLibrary();
+  const { syncService, client, emit } = fakeSession(settings, library);
+  vi.spyOn(client, "getOwnedStickerSets").mockResolvedValue([remoteSet()]);
+  vi.spyOn(library, "listPacks").mockRejectedValue(
+    Error("Library unavailable"),
+  );
+
+  await expect(syncService.syncOwnedPacks()).rejects.toThrow(
+    "Library unavailable",
+  );
+  expect(emit).toHaveBeenCalledExactlyOnceWith({ type: "sync_started" });
+});
+
 mediaTest(
   "resumes an interrupted cover after restart without re-creating a published set",
   async () => {
