@@ -15,7 +15,6 @@ function refreshSelectedPackDetails(
     "pack_sync_started",
     "pack_sync_completed",
     "pack_sync_failed",
-    "update_started",
     "update_finished",
     "update_failed",
   ];
@@ -49,7 +48,6 @@ const telegramPackRefreshEventTypes = new Set<TelegramEvent["type"]>([
   "pack_sync_started",
   "pack_sync_completed",
   "pack_sync_failed",
-  "update_started",
   "update_finished",
   "update_failed",
 ]);
@@ -116,6 +114,18 @@ function handleTelegramEvent({
     { dispatch, refreshPacks, setSelectedPackId },
   );
   if (handledWithEarlyReturn) return;
+
+  if (event.type === "update_started") {
+    const pack = latestDetailsRef.current?.pack;
+    if (
+      pack?.id === event.packId &&
+      pack.telegram?.stickerSetId !== event.stickerSetId
+    ) {
+      void refreshPacks();
+      void refreshDetails(event.packId);
+    }
+    return;
+  }
 
   if (telegramPackRefreshEventTypes.has(event.type)) void refreshPacks();
   refreshSelectedPackDetails(event, latestDetailsRef, refreshDetails);
