@@ -321,9 +321,13 @@ export async function recoverUpload(
 export async function loadReview(
   options: TelegramPackMutationServiceOptions,
   packId: string,
+  mode: "preview" | "verified" = "verified",
 ) {
   const { sessionUser } = await options.auth.requireConnectedState();
-  const details = await options.libraryService.getPack(packId);
+  const details =
+    mode === "preview"
+      ? await options.libraryService.getReviewManifest(packId)
+      : await options.libraryService.getPack(packId);
   const tg = details.pack.telegram;
   if (!tg || !sessionUser || (tg.accountId && tg.accountId !== sessionUser.id))
     throw Error("Connect the Telegram account that owns this link.");

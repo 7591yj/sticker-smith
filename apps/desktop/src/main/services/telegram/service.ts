@@ -181,7 +181,7 @@ export class TelegramService {
 
   review(packId: string) {
     return this.serialize(
-      async () => (await loadReview(this.mutations, packId)).review,
+      async () => (await loadReview(this.mutations, packId, "preview")).review,
     );
   }
 
