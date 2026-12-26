@@ -755,6 +755,69 @@ mediaTest(
 );
 
 mediaTest(
+  "checks only requested media or the whole shared selection through the final preview",
+  async () => {
+    const {
+      library,
+      packId,
+      session,
+      client,
+      call,
+      generate,
+      converter,
+      share,
+    } = await fixture();
+    const file = generate("asset.webm", "-t", "0.2", "-c:v", "libvpx-vp9");
+    const { imported } = await library.importFiles(packId, [file, file, file]);
+    const { pack, stickers } = await converter.convert({
+      packId,
+      stickerIds: imported.map((item) => item.id),
+    });
+    const [target, other, hidden] = stickers;
+    const revision = pack.updatedAt;
+    const preview = (id: string) =>
+      client.callTool({
+        name: "preview_stickers",
+        arguments: { packId, revision, stickerIds: [id] },
+      });
+    const stat = vi.spyOn(fs, "stat");
+
+    share("media");
+    expect(
+      await call("read_media", { packId, stickerId: target.id }),
+    ).toMatchObject({
+      mimeType: "video/webm",
+    });
+    share("suggest");
+    expect((await preview(target.id)).content).toHaveLength(2);
+    expect(stat).not.toHaveBeenCalledWith(other.absolutePath);
+
+    share("none");
+    session.setAccess({
+      packId,
+      revision,
+      access: "selected",
+      stickerIds: [target.id, other.id],
+    });
+    expect((await preview(hidden.id)).isError).toBe(true);
+    expect(session.shared(packId)).toBe(true);
+    const read = library.getPack.bind(library);
+    vi.spyOn(library, "getPack").mockImplementationOnce(async (...args) => {
+      const details = await read(...args);
+      await fs.appendFile(other.absolutePath, "changed");
+      return details;
+    });
+    const rejected = await preview(target.id);
+    expect(rejected.isError).toBe(true);
+    expect(rejected.content).toEqual([
+      expect.objectContaining({ type: "text" }),
+    ]);
+    expect(session.shared(packId)).toBe(false);
+    expect(stat).not.toHaveBeenCalledWith(hidden.absolutePath);
+  },
+);
+
+mediaTest(
   "limits MCP metadata, previews and proposals to the granted selection and revision",
   async () => {
     const { library, packId, session, client, call, generate, converter } =
