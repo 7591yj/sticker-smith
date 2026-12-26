@@ -123,8 +123,11 @@ const stickerSmith: StickerSmithApi = {
       ipcRenderer.invoke("packs.rename", input),
     delete: (input: { packId: string }): Promise<void> =>
       ipcRenderer.invoke("packs.delete", input),
-    get: (packId: string): Promise<StickerPackDetails> =>
-      ipcRenderer.invoke("packs.get", { packId }),
+    get: (packId, stickerIds) =>
+      ipcRenderer.invoke(
+        "packs.get",
+        stickerIds === undefined ? { packId } : { packId, stickerIds },
+      ),
     undo: (input) => ipcRenderer.invoke("packs.undo", input),
     redo: (input) => ipcRenderer.invoke("packs.redo", input),
     setTelegramTitle: (input) =>
