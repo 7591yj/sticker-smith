@@ -16,6 +16,7 @@ import { TelegramTdlibService } from "../src/main/services/telegram/tdlib/servic
 import {
   TelegramAuthService,
   createDefaultState,
+  describeUnsupportedStickerSet,
 } from "../src/main/services/telegram/auth/service";
 import { TelegramSyncService } from "../src/main/services/telegram/sync/service";
 import { TelegramSecretsService } from "../src/main/services/telegram/secrets/service";
@@ -27,7 +28,7 @@ import { updateTelegramPack } from "../src/main/services/telegram/pack/updater";
 import { assertRemoteBaseline } from "../src/main/services/telegram/pack/updateStickers";
 import { getStickerStatus } from "../src/renderer/components/stickerList/stickerStatus";
 
-function remoteSet(ids = ["1", "2"]) {
+function remoteSet(ids = ["1", "2"], format = "stickerFormatWebm") {
   return mapStickerSet({
     id: "91",
     name: "sample_pack",
@@ -35,7 +36,7 @@ function remoteSet(ids = ["1", "2"]) {
     emojis: ids.map(() => ({ emojis: tags })),
     stickers: ids.map((id) => ({
       emoji: "🙂",
-      format: { _: "stickerFormatWebm" },
+      format: { _: format },
       sticker: { remote: { unique_id: id, id: `remote-${id}` } },
     })),
   });
@@ -58,6 +59,56 @@ function fakeSession(settings: SettingsService, library: LibraryService) {
   const mutations = { ...options, syncService };
   return { syncService, mutations, client, emit, mirrorService };
 }
+
+it("completes unsupported sync without rewriting matching metadata", async () => {
+  const { settings, library } = await createTestLibrary();
+  const { syncService, mirrorService, emit } = fakeSession(settings, library);
+  const mark = vi.spyOn(mirrorService, "markPackSyncState");
+  const remote = remoteSet(["1"], "stickerFormatWebp");
+
+  const packId = await syncService.syncRemoteStickerSet(remote);
+
+  expect(mark).not.toHaveBeenCalled();
+  expect((await library.getPack(packId)).pack.telegram).toMatchObject({
+    syncState: "unsupported",
+    lastSyncError: describeUnsupportedStickerSet(remote),
+  });
+  expect(emit).toHaveBeenCalledExactlyOnceWith({
+    type: "pack_sync_completed",
+    packId,
+    stickerSetId: remote.stickerSetId,
+  });
+});
+
+it.each(["error", "unsupported"] as const)(
+  "repairs mismatched metadata when upsert returns an existing %s pack",
+  async (syncState) => {
+    const { settings, library } = await createTestLibrary();
+    const { syncService, mirrorService, emit } = fakeSession(settings, library);
+    const remote = remoteSet(["1"], "stickerFormatWebp");
+    const error = describeUnsupportedStickerSet(remote);
+    const existing = await mirrorService.upsertStickerSet({
+      stickerSet: remote,
+      thumbnailPath: null,
+      includeStickers: false,
+      syncState,
+      lastSyncError: syncState === "unsupported" ? "Previous error" : error,
+    });
+    vi.spyOn(mirrorService, "upsertStickerSet").mockResolvedValueOnce(existing);
+
+    const packId = await syncService.syncRemoteStickerSet(remote);
+
+    expect((await library.getPack(packId)).pack.telegram).toMatchObject({
+      syncState: "unsupported",
+      lastSyncError: error,
+    });
+    expect(emit).toHaveBeenCalledExactlyOnceWith({
+      type: "pack_sync_completed",
+      packId,
+      stickerSetId: remote.stickerSetId,
+    });
+  },
+);
 
 it("keeps drafts on sync, partial inventory, error, restart, and account switch", async () => {
   const { settings, library } = await createTestLibrary();
