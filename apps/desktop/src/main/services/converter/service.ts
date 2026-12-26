@@ -58,18 +58,19 @@ export class ConverterService {
   private async runJob({ packId, stickerIds, trim }: ConvertInput) {
     if (trim !== undefined && stickerIds.length !== 1)
       throw Error("Trim one sticker at a time.");
-    const details = await this.libraryService.getConversionContext(
+    const context = await this.libraryService.getConversionContext(
       packId,
       stickerIds,
     );
-    const tasks = buildConversionTasks(details, stickerIds);
-    if (!tasks.length) return details;
+    if ("stickers" in context) return context;
+    const { pack, selected } = context;
+    const tasks = buildConversionTasks(pack, selected);
     if (trim !== undefined) tasks[0]!.trim = trim ?? undefined;
 
-    const { name: packName, rootPath } = details.pack;
+    const { name: packName, rootPath } = pack;
     const jobId = randomUUID();
     const files = new Map(
-      details.stickers.map((s) => [s.id, s.originalFileName ?? s.relativePath]),
+      selected.map((s) => [s.id, s.originalFileName ?? s.relativePath]),
     );
     const emit = (event: Omit<ConversionJobEvent, "jobId">) =>
       this.eventSink?.({

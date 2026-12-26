@@ -287,8 +287,10 @@ export class LibraryService {
     return this.repo.listPacks();
   }
   async getPack(packId: string) {
-    const details = await this.repo.getPack(packId);
-    const history = this.history.get(packId);
+    return this.withHistory(await this.repo.getPack(packId));
+  }
+  private withHistory(details: StickerPackDetails) {
+    const history = this.history.get(details.pack.id);
     if (history && history.revision === details.pack.updatedAt) {
       details.canUndo = history.undo.length > 0;
       details.canRedo = history.redo.length > 0;
@@ -720,9 +722,10 @@ export class LibraryService {
   }
 
   async getConversionContext(packId: string, stickerIds: string[]) {
-    const details = await this.getPack(packId);
     const ids = new Set(stickerIds);
-    const selected = details.stickers.filter((item) => ids.has(item.id));
+    const context = await this.repo.getConversionSelection(packId, ids);
+    if ("stickers" in context) return this.withHistory(context);
+    const { selected } = context;
     if (
       selected.some(
         (item) =>
@@ -733,9 +736,9 @@ export class LibraryService {
     )
       throw Error("Download the original Telegram media first.");
     const legacy = selected.filter((item) => !item.sourceRelativePath);
-    if (!legacy.length) return details;
+    if (!legacy.length) return context;
     // Early v4 stored the only managed copy in webm/, sometimes with the wrong extension.
-    return this.mutatePackRecord(packId, async (record, rootPath) => {
+    const update = this.mutatePackRecord(packId, async (record, rootPath) => {
       const dir = path.join(rootPath, "source");
       await fs.mkdir(dir, { recursive: true });
       for (const item of legacy) {
@@ -750,6 +753,8 @@ export class LibraryService {
         sticker.sourceRelativePath = file;
       }
     });
+    const { pack, stickers } = await update;
+    return { pack, selected: stickers.filter((item) => ids.has(item.id)) };
   }
 
   async upsertTelegramMirror(

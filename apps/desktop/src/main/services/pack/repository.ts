@@ -463,9 +463,28 @@ export class PackRepository {
 
   async getPack(packId: string): Promise<StickerPackDetails> {
     const { record, rootPath } = await this.readPackRecordById(packId);
+    return this.verifiedPackDetails(record, rootPath);
+  }
+
+  private async verifiedPackDetails(
+    record: StickerPackRecord,
+    rootPath: string,
+  ) {
     const details = hydratePackDetails(record, rootPath);
     await this.verifyStickerFiles(details.stickers);
     return details;
+  }
+
+  async getConversionSelection(
+    packId: string,
+    stickerIds: ReadonlySet<string>,
+  ) {
+    const { record, rootPath } = await this.readPackRecordById(packId);
+    const matches = record.stickers.filter((item) => stickerIds.has(item.id));
+    if (!matches.length) return this.verifiedPackDetails(record, rootPath);
+    const selected = hydrateStickers(matches, rootPath);
+    await this.verifyStickerFiles(selected);
+    return { pack: buildStickerPack(record, rootPath), selected };
   }
 
   async getPreviewStickers(packId: string, stickerIds: ReadonlySet<string>) {
