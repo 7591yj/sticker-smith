@@ -37,6 +37,10 @@ export class ReviewSession {
     readonly notify: (packId?: string) => void,
   ) {}
 
+  hasGrants() {
+    return this.grants.size > 0;
+  }
+
   state() {
     const plans = Array.from(this.plans.values(), ({ plan }) => {
       if (plan.status === "pending" && Date.now() >= plan.expiresAt)

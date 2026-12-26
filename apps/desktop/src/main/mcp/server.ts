@@ -125,16 +125,17 @@ export function createDraftServer(
       inputSchema: z.object({}).strict(),
     },
     () =>
-      result(async () =>
-        (await library.listPacks())
+      result(async () => {
+        if (!session.hasGrants()) return [];
+        return (await library.listPacks())
           .filter((p) => session.shared(p.id, p.updatedAt))
           .map((p) => ({
             packId: p.id,
             name: p.name,
             source: p.source,
             revision: p.updatedAt,
-          })),
-      ),
+          }));
+      }),
   );
 
   server.registerTool(
