@@ -138,11 +138,16 @@ export async function autoFill(
 ) {
   const result = await suggestEmoji(library, input, signal, progress, true);
   const { packId } = input;
-  checkRevision(input, (await library.getPack(packId)).pack.updatedAt, signal);
   if (result.assignments.length) {
     await library.fillEmptyEmojis(
       { packId, assignments: result.assignments },
       (current) => checkRevision(input, current, signal),
+    );
+  } else {
+    checkRevision(
+      input,
+      (await library.getPack(packId)).pack.updatedAt,
+      signal,
     );
   }
   return result;
