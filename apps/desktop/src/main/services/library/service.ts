@@ -297,6 +297,10 @@ export class LibraryService {
   recoveryFolders() {
     return this.repo.recoveryFolders();
   }
+  async getPackRevision(packId: string) {
+    const { record } = await this.repo.readPackRecordById(packId);
+    return record.updatedAt;
+  }
   async listPacks(): Promise<StickerPack[]> {
     return this.repo.listPacks();
   }
