@@ -27,7 +27,6 @@ import {
   reorderStickers,
   setPackIconSticker,
   slugify,
-  telegramPackHasPendingEdits,
 } from "./helpers";
 import { hydratePackDetails, PackRepository } from "../pack/repository";
 import { TelegramMirrorStore } from "../telegram/mirror/store";
@@ -301,17 +300,8 @@ export class LibraryService {
     return this.repo.findPackByTelegramStickerSetId(stickerSetId);
   }
 
-  async getTelegramPacksWithPendingEdits() {
-    const mirrors = (await this.listPacks()).filter((pack) => pack.telegram);
-    const edits = await Promise.all(
-      mirrors.map(async (pack) => {
-        const { record } = await this.repo.readPackRecordById(pack.id);
-        return telegramPackHasPendingEdits(record)
-          ? { packId: record.id, name: record.name }
-          : null;
-      }),
-    );
-    return edits.filter((pack) => pack !== null);
+  getTelegramPacksWithPendingEdits() {
+    return this.repo.getTelegramPacksWithPendingEdits();
   }
 
   async createPack(input: { name: string }): Promise<StickerPack> {
