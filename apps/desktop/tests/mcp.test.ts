@@ -232,6 +232,33 @@ it("serializes revisions with desktop edits, and rejects a reused key with diffe
   expect((await library.getPack(packId)).pack.name).toBe("Desktop");
 });
 
+it("refreshes review state alone for access changes and the pack for edits", async () => {
+  const { session, packId, pack, library, share, call } = await fixture();
+  const notify = vi.mocked(session.notify);
+  share();
+  const grant = session.grant(packId);
+  const details = await library.getPack(packId);
+  const plan = session.prepare(grant, details, "sample_pack");
+  notify.mockClear();
+  share("media");
+  expect(plan.status).toBe("expired");
+  expect(() => session.check(grant)).toThrow("Access changed");
+  share("none");
+  share();
+  expect(notify.mock.calls).toEqual([[], [], []]);
+
+  await call("rename_draft", {
+    packId,
+    revision: pack.updatedAt,
+    name: "Updated",
+    requestId: "rename",
+  });
+  expect(notify).toHaveBeenLastCalledWith(packId);
+  session.close();
+  expect(notify).toHaveBeenLastCalledWith();
+  expect(session.shared(packId)).toBe(false);
+});
+
 it("revocation during the file picker cancels the import without disclosing paths", async () => {
   const { pack, packId, library, share, choose, call } = await fixture();
   share();

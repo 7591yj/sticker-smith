@@ -80,10 +80,10 @@ export class ReviewSession {
       );
     if (access === "none") this.grants.delete(packId);
     else if (!this.closed) this.grants.set(packId, { ...input });
-    if (access === "selected" || previous?.access === "selected") {
-      this.batches.delete(packId);
-      this.notify();
-    } else this.draftChanged(packId);
+    this.batches.delete(packId);
+    if (access !== "selected" && previous?.access !== "selected")
+      this.expirePendingPlans(packId);
+    this.notify();
   }
 
   // One selection applies to one revision. Apply the same boundary to every
@@ -160,11 +160,15 @@ export class ReviewSession {
     return { packId, assignments };
   }
 
-  draftChanged(packId: string) {
-    this.batches.delete(packId);
+  private expirePendingPlans(packId: string) {
     for (const { plan } of this.plans.values())
       if (plan.packId === packId && plan.status === "pending")
         plan.status = "expired";
+  }
+
+  draftChanged(packId: string) {
+    this.batches.delete(packId);
+    this.expirePendingPlans(packId);
     this.notify(packId);
   }
 
