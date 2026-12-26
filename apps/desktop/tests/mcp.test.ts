@@ -112,6 +112,26 @@ async function fixture() {
   };
 }
 
+it("skips library scans before sharing and after the last selection expires", async () => {
+  const { library, session, packId, call } = await fixture();
+  const listPacks = vi.spyOn(library, "listPacks");
+  expect(await call("list_projects")).toEqual([]);
+  expect(listPacks).not.toHaveBeenCalled();
+
+  session.setAccess({
+    packId,
+    access: "selected",
+    revision: "outdated",
+    stickerIds: ["selected"],
+  });
+  expect(await call("list_projects")).toEqual([]);
+  expect(session.shared(packId)).toBe(false);
+  expect(listPacks).toHaveBeenCalledTimes(1);
+
+  expect(await call("list_projects")).toEqual([]);
+  expect(listPacks).toHaveBeenCalledTimes(1);
+});
+
 it("exposes only draft tools and checks access again on replay, job lookup and media", async () => {
   const {
     root,
