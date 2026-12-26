@@ -57,7 +57,7 @@ export async function unlockUnsentDraft(
   { auth, libraryService }: TelegramPackMutationServiceOptions,
   { packId, revision }: PackRevisionInput,
 ) {
-  const details = await libraryService.getPack(packId);
+  const details = await libraryService.getPack(packId, new Set());
   const { pack } = details;
   const pending = pack.publication;
   if (
