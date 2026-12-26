@@ -72,6 +72,7 @@ const hoisted = vi.hoisted(() => {
     getAllWindowsMock,
     fromWebContentsMock,
     showOpenDialogMock,
+    showMessageBoxMock: vi.fn(),
     settingsService,
     libraryService,
     shellService,
@@ -101,6 +102,7 @@ vi.mock("electron", () => ({
   },
   dialog: {
     showOpenDialog: hoisted.showOpenDialogMock,
+    showMessageBox: hoisted.showMessageBoxMock,
   },
   ipcMain: {
     handle: hoisted.handleMock,
@@ -181,6 +183,46 @@ describe("ipc", () => {
       hoisted.registeredHandlers.get("review.launchConfig")?.({}),
     ).resolves.toEqual({command: process.execPath, args: ["/test/desktop", "--mcp"]});
     expect(() => host.active()).toThrow(/connection changed/);
+  });
+
+  it("bypasses the library only when the file chooser returns no paths", async () => {
+    registerIpc();
+    const importFiles = hoisted.registeredHandlers.get("stickers.importFiles")!;
+    const empty = { imported: [], skipped: [] };
+    hoisted.libraryService.importFiles.mockResolvedValueOnce(empty);
+
+    await expect(importFiles({}, { packId: "draft" })).resolves.toEqual(empty);
+    expect(hoisted.libraryService.importFiles).not.toHaveBeenCalled();
+
+    await expect(
+      importFiles({}, { packId: "draft", filePaths: [] }),
+    ).resolves.toEqual(empty);
+    expect(hoisted.showOpenDialogMock).toHaveBeenCalledTimes(1);
+    expect(hoisted.libraryService.importFiles).toHaveBeenCalledExactlyOnceWith(
+      "draft",
+      [],
+      false,
+      undefined,
+    );
+  });
+
+  it("reports unsupported files even when the whole selection is skipped", async () => {
+    registerIpc();
+    const filePaths = ["/tmp/notes.txt", "/tmp/info.pdf"];
+    const result = { imported: [], skipped: filePaths };
+    hoisted.showOpenDialogMock.mockResolvedValueOnce({ filePaths });
+    hoisted.libraryService.importFiles.mockResolvedValueOnce(result);
+    await expect(
+      hoisted.registeredHandlers.get("stickers.importFiles")!(
+        {},
+        { packId: "draft" },
+      ),
+    ).resolves.toEqual(result);
+    expect(hoisted.showMessageBoxMock).toHaveBeenCalledWith({
+      type: "info",
+      message: "Skipped 2 unsupported files",
+      detail: "notes.txt\ninfo.pdf",
+    });
   });
 
   it("converts every imported folder item before returning the new pack", async () => {
