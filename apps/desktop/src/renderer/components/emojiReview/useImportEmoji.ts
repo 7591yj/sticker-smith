@@ -58,7 +58,11 @@ export function useImportEmoji({
     setNotice("");
     async function run(request: ImportBatch) {
       await waitForManualEdits(packId, signal);
-      const details = await window.stickerSmith.packs.get(packId);
+      const hashes = new Map(request.stickers.map((s) => [s.id, s.sha256]));
+      const details =
+        request.subset && request.preference.source !== "local"
+          ? await window.stickerSmith.packs.get(packId, [...hashes.keys()])
+          : await window.stickerSmith.packs.get(packId);
       signal.throwIfAborted();
       const preference = readImportPreference();
       if (
@@ -67,7 +71,6 @@ export function useImportEmoji({
         details.pack.telegram?.inFlight
       )
         return;
-      const hashes = new Map(request.stickers.map((s) => [s.id, s.sha256]));
       const stickers = details.stickers.filter(
         (s) => hashes.get(s.id) === s.sha256 && canSharePreview(s),
       );

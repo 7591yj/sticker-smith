@@ -25,7 +25,8 @@ export function importBatch(details: StickerPackDetails, ids?: string[]) {
     (s) => (!included || included.has(s.id)) && canSharePreview(s),
   );
   if (!stickers.length) return;
-  return { preference, stickers, details };
+  const subset = !!included && included.size < details.stickers.length;
+  return { preference, stickers, details, subset };
 }
 
 export type ImportBatch = NonNullable<ReturnType<typeof importBatch>>;

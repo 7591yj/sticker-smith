@@ -22,6 +22,7 @@ import {
   downloadTelegramPackMediaSchema,
   exportStickerFolderSchema,
   fillEmptyEmojisSchema,
+  getPackSchema,
   supportedMediaKinds,
   importDirectorySchema,
   importFilesSchema,
@@ -314,9 +315,10 @@ function registerPackIpc() {
     }
     return packs;
   });
-  safeHandle("packs.get", async (_event, input: { packId: string }) =>
-    libraryService.getPack(input.packId),
-  );
+  safeHandle("packs.get", (_event, input: unknown) => {
+    const { packId, stickerIds } = getPackSchema.parse(input);
+    return libraryService.getPack(packId, stickerIds && new Set(stickerIds));
+  });
   safeHandle("packs.create", async (_event, input: unknown) =>
     libraryService.createPack(createPackSchema.parse(input)),
   );
