@@ -1,8 +1,11 @@
+import fs from "node:fs/promises";
+import { setImmediate } from "node:timers/promises";
 import type { StickerPackRecord, TelegramPackSummary } from "@sticker-smith/shared";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   findStickerOrThrow,
+  importStickerFiles,
   markTelegramMirrorStale,
   normalizeStickerRelativePath,
   setPackIconSticker,
@@ -97,5 +100,42 @@ describe("libraryServiceHelpers", () => {
     expect(pack.iconStickerId).toBe("sticker-1");
     expect(pack.telegram?.thumbnailPath).toBe("/library/packs/sample/webm/nested/sticker-1.webm");
     expect(pack.telegram?.syncState).toBe("stale");
+  });
+});
+
+describe("importStickerFiles", () => {
+  const files = Array.from({ length: 120 }, (_, index) => `${index}.png`);
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("stops scheduling copies on the first failure without changing the pack", async () => {
+    const pack = record();
+    const failure = new Error("first failure");
+    vi.spyOn(fs, "mkdir").mockResolvedValue(undefined);
+    const copy = vi
+      .spyOn(fs, "copyFile")
+      .mockResolvedValue(undefined)
+      .mockRejectedValueOnce(failure);
+
+    await expect(importStickerFiles(pack, "/pack", files)).rejects.toBe(failure);
+    await setImmediate();
+
+    expect(copy).toHaveBeenCalledTimes(16);
+    expect(pack.stickers).toEqual([sticker()]);
+  });
+
+  it("copies all supported files and preserves input order across batches", async () => {
+    const pack = record({ stickers: [] });
+    vi.spyOn(fs, "mkdir").mockResolvedValue(undefined);
+    const copy = vi.spyOn(fs, "copyFile").mockResolvedValue(undefined);
+
+    const { imported, skipped } = await importStickerFiles(pack, "/pack", [...files, "skip.txt"]);
+
+    expect(copy.mock.calls.map(([source]) => source)).toEqual(files);
+    expect(imported.map((item) => item.originalFileName)).toEqual(files);
+    expect(pack.stickers).toHaveLength(files.length);
+    expect(skipped).toEqual(["skip.txt"]);
   });
 });
