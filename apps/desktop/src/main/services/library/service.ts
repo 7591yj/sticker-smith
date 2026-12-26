@@ -46,9 +46,14 @@ async function commitOutputs(
 ) {
   const rollback: Array<() => Promise<void>> = [];
   const cleanup: string[] = [];
+  const preparedParents = new Set<string>();
   try {
     for (const { source, target, replace } of changes) {
-      await fs.mkdir(path.dirname(target), { recursive: true });
+      const parent = path.dirname(target);
+      if (!preparedParents.has(parent)) {
+        await fs.mkdir(parent, { recursive: true });
+        preparedParents.add(parent);
+      }
       if (replace && (await pathExists(target))) {
         const backup = `${target}.${randomUUID()}.bak`;
         await fs.copyFile(target, backup, fs.constants.COPYFILE_EXCL);

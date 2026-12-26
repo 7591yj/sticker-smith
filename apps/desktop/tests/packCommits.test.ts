@@ -65,6 +65,64 @@ it("preflights every rename and preserves originals on a name collision", async 
   ).rejects.toMatchObject({ code: "ENOENT" });
 });
 
+it("creates a shared output folder once for a batch rename", async () => {
+  const { library, packId, ids, manifest } = await setup();
+  const folder = path.join(path.dirname(manifest), "webm", "batch");
+  const mkdir = vi.spyOn(fs, "mkdir");
+  await library.renameManyStickers({
+    packId,
+    stickerIds: ids,
+    baseName: "batch/sticker",
+  });
+  expect(mkdir.mock.calls.filter(([dir]) => dir === folder)).toHaveLength(1);
+  expect((await fs.readdir(folder)).sort()).toEqual([
+    "sticker-1.webm",
+    "sticker-2.webm",
+    "sticker-3.webm",
+  ]);
+});
+
+it("rolls back on a folder error and prepares each distinct folder again on retry", async () => {
+  const { library, packId, ids, inputs, reopen } = await setup();
+  for (const [index, stickerId] of ids.entries())
+    await library.moveSticker({
+      packId,
+      stickerId,
+      nextDirectory: index === 1 ? "second" : "first",
+    });
+  const before = await reopen();
+  const root = path.join(before.pack.rootPath, "webm");
+  const folders = [path.join(root, "first"), path.join(root, "second")];
+  for (const input of inputs) await fs.writeFile(input.stagedPath, "new");
+  const rename = vi.spyOn(fs, "rename");
+  const originalMkdir = fs.mkdir;
+  const mkdir = vi
+    .spyOn(fs, "mkdir")
+    .mockImplementationOnce(originalMkdir)
+    .mockRejectedValueOnce(Error("folder unavailable"));
+  await expect(library.recordConversionResults(packId, inputs)).rejects.toThrow(
+    "folder unavailable",
+  );
+  expect(mkdir.mock.calls.map(([dir]) => dir)).toEqual(folders);
+  expect(rename).toHaveBeenCalledWith(
+    inputs[0]!.stagedPath,
+    before.stickers[0]!.absolutePath,
+  );
+  expect(await reopen()).toEqual(before);
+  for (const sticker of before.stickers)
+    expect(await fs.readFile(sticker.absolutePath, "utf8")).toBe("old");
+  for (const input of inputs)
+    expect(await fs.readFile(input.stagedPath, "utf8")).toBe("new");
+
+  mkdir.mockClear();
+  await library.recordConversionResults(packId, inputs);
+  expect(
+    mkdir.mock.calls.map(([dir]) => dir).filter((dir) => dir !== root),
+  ).toEqual(folders);
+  for (const sticker of before.stickers)
+    expect(await fs.readFile(sticker.absolutePath, "utf8")).toBe("new");
+});
+
 it("rolls back replacements on manifest failure and can retry after a sticker disappears", async () => {
   const { library, packId, ids, inputs, reopen } = await setup();
   const before = await reopen();
