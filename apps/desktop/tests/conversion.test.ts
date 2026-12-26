@@ -234,6 +234,78 @@ mediaTest(
   60000,
 );
 
+it("reports unavailable manifest files without exposing filesystem errors", async () => {
+  const { root, library } = await createTestLibrary();
+  const pack = await library.createPack({ name: "Unavailable" });
+  const file = path.join(root, "sample.webm");
+  await fs.writeFile(file, "bad");
+  await library.importFiles(pack.id, [file]);
+  const details = await library.getReviewManifest(pack.id);
+  const item = details.stickers[0]!;
+  item.downloadState = "ready";
+  item.sha256 = "recorded";
+  item.sizeBytes = 3;
+  const unavailable = () =>
+    expect(validatePackFiles(details)).rejects.toThrow(
+      /^sample\.webm needs repair\. File is unavailable$/,
+    );
+
+  await unavailable();
+  await fs.mkdir(item.absolutePath);
+  await unavailable();
+  await fs.rmdir(item.absolutePath);
+  await fs.copyFile(file, item.absolutePath);
+  item.sizeBytes++;
+  await unavailable();
+  item.sizeBytes--;
+  item.sha256 = null;
+  await unavailable();
+  item.sha256 = "recorded";
+  delete item.sourceRelativePath;
+  await unavailable();
+});
+
+mediaTest(
+  "validates legacy exports with one stat and one read per file",
+  async () => {
+    const { root, library, generate } = await createTestLibrary();
+    const { id: packId } = await library.createPack({ name: "Legacy" });
+    const source = generate(
+      "ready.webm",
+      "-frames:v",
+      "1",
+      "-c:v",
+      "libvpx-vp9",
+    );
+    const { imported } = await library.importFiles(packId, [source]);
+    const details = await new ConverterService(library).convert({
+      packId,
+      stickerIds: [imported[0]!.id],
+    });
+    const item = details.stickers[0]!;
+    delete item.sourceRelativePath;
+    await library.saveReviewedProject(details);
+    const stat = vi.spyOn(fs, "stat");
+    const read = vi.spyOn(fs, "readFile");
+    const open = vi.spyOn(fs, "open");
+    await new ShellService(library).exportStickerFolder({
+      packId,
+      destinationRoot: root,
+    });
+    expect(open).not.toHaveBeenCalledWith(item.absolutePath, "r");
+    expect(
+      stat.mock.calls.filter(([file]) => file === item.absolutePath),
+    ).toHaveLength(1);
+    expect(
+      read.mock.calls.filter(([file]) => file === item.absolutePath),
+    ).toHaveLength(1);
+    item.sha256 = "different";
+    await expect(validatePackFiles(details)).rejects.toThrow(
+      "File has changed since import",
+    );
+  },
+);
+
 mediaTest(
   "repairs mislabeled early-v4 files after backing up the only original",
   async () => {
