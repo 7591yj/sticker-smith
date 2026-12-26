@@ -7,6 +7,7 @@ import { autoFillSchema } from "@sticker-smith/shared";
 import { createTestLibrary, mediaTest } from "./testLibrary";
 import { ConverterService } from "../src/main/services/converter/service";
 import { autoFill, suggestEmoji } from "../src/main/services/autoFill";
+import { preparePreviewBatch } from "../src/main/services/emojiPreviews";
 import * as agents from "../src/main/services/emojiAgents";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -213,6 +214,42 @@ async function fixture() {
   });
   return { library, packId, input, privateId, before };
 }
+
+mediaTest(
+  "rechecks the batch on decode failure and drops tags added during preparation",
+  async () => {
+    const { library, packId, before } = await fixture();
+    const targets = before.stickers.slice(1, 4);
+    const [damaged, tagged, unchanged] = targets;
+    const read = library.getPreviewStickers.bind(library);
+    const checks = vi
+      .spyOn(library, "getPreviewStickers")
+      .mockImplementationOnce(async (id, ids) => {
+        const snapshot = await read(id, ids);
+        await fs.truncate(damaged.absolutePath);
+        await library.setStickerEmojis({
+          packId,
+          stickerId: tagged.id,
+          emojis: ["🎉"],
+        });
+        return snapshot;
+      });
+    const signal = new AbortController().signal;
+    const batch = await preparePreviewBatch(
+      library,
+      before,
+      targets,
+      signal,
+      false,
+    );
+    expect(batch.map((item) => item.id)).toEqual([unchanged.id]);
+    expect(checks).toHaveBeenCalledTimes(3);
+    await expect(
+      preparePreviewBatch(library, before, targets, signal, true),
+    ).rejects.toThrow(/draft changed/);
+  },
+  30000,
+);
 
 mediaTest(
   "returns ranked CLI choices for import review without writing to the draft",

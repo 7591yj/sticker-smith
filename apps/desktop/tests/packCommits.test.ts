@@ -1,6 +1,7 @@
 // @vitest-environment node
 import fs from "node:fs/promises";
 import path from "node:path";
+import { stickerPackRecordSchema } from "@sticker-smith/shared";
 import { expect, it, vi } from "vitest";
 import { LibraryService } from "../src/main/services/library/service";
 import { createTestLibrary } from "./testLibrary";
@@ -294,4 +295,34 @@ it("moves a noncontiguous selection in pack order as one undoable edit", async (
     ).rejects.toThrow();
     expect(await order()).toEqual(reordered);
   }
+});
+
+it("checks only requested preview files against the latest manifest", async () => {
+  const { library, packId, ids, manifest } = await setup();
+  const { stickers } = await library.getPack(packId);
+  const record = stickerPackRecordSchema.parse(
+    JSON.parse(await fs.readFile(manifest, "utf8")),
+  );
+  delete record.stickers[0].sourceRelativePath;
+  record.updatedAt = new Date(Date.parse(record.updatedAt) + 1).toISOString();
+  await fs.writeFile(manifest, JSON.stringify(record));
+  await fs.appendFile(stickers[1].absolutePath, "changed");
+  await fs.unlink(stickers[2].absolutePath);
+
+  const stat = vi.spyOn(fs, "stat");
+  const preview = await library.getPreviewStickers(
+    packId,
+    new Set([ids[0], ids[1], "unknown"]),
+  );
+  expect(preview).toMatchObject({
+    revision: record.updatedAt,
+    stickers: [
+      { id: ids[0], downloadState: "failed" },
+      { id: ids[1], downloadState: "failed" },
+    ],
+  });
+  expect(stat).not.toHaveBeenCalledWith(stickers[2].absolutePath);
+  const full = await library.getPack(packId);
+  expect(full.stickers.slice(0, 2)).toEqual(preview.stickers);
+  expect(full.stickers[2].downloadState).toBe("missing");
 });

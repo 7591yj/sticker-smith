@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import type {
+  StickerItem,
   StickerPack,
   StickerPackDetails,
   StickerPackRecord,
@@ -91,17 +92,24 @@ function buildStickerPack(
   };
 }
 
+function hydrateStickers(
+  stickers: StickerPackRecord["stickers"],
+  rootPath: string,
+) {
+  const { outputRoot } = resolvePackPaths(rootPath);
+  return stickers.map((sticker) => ({
+    ...sticker,
+    absolutePath: path.join(outputRoot, sticker.relativePath),
+  }));
+}
+
 export function hydratePackDetails(
   record: StickerPackRecord,
   rootPath: string,
 ): StickerPackDetails {
-  const { outputRoot } = resolvePackPaths(rootPath);
   return {
     pack: buildStickerPack(record, rootPath),
-    stickers: record.stickers.map((sticker) => ({
-      ...sticker,
-      absolutePath: path.join(outputRoot, sticker.relativePath),
-    })),
+    stickers: hydrateStickers(record.stickers, rootPath),
   };
 }
 
@@ -456,8 +464,23 @@ export class PackRepository {
   async getPack(packId: string): Promise<StickerPackDetails> {
     const { record, rootPath } = await this.readPackRecordById(packId);
     const details = hydratePackDetails(record, rootPath);
+    await this.verifyStickerFiles(details.stickers);
+    return details;
+  }
+
+  async getPreviewStickers(packId: string, stickerIds: ReadonlySet<string>) {
+    const { record, rootPath } = await this.readPackRecordById(packId);
+    const stickers = hydrateStickers(
+      record.stickers.filter((item) => stickerIds.has(item.id)),
+      rootPath,
+    );
+    await this.verifyStickerFiles(stickers);
+    return { revision: record.updatedAt, stickers };
+  }
+
+  private async verifyStickerFiles(stickers: StickerItem[]) {
     const checks: Promise<void>[] = [];
-    for (const item of details.stickers) {
+    for (const item of stickers) {
       if (item.downloadState && item.downloadState !== "ready") continue;
       checks.push(
         (async () => {
@@ -477,6 +500,5 @@ export class PackRepository {
       );
     }
     if (checks.length) await Promise.all(checks);
-    return details;
   }
 }
