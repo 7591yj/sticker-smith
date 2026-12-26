@@ -146,7 +146,10 @@ export function createDraftServer(
     ({ packId }) =>
       result(async () => {
         const grant = session.grant(packId);
-        const details = await library.getPack(packId);
+        const details = await library.getPack(
+          packId,
+          grant.access === "selected" ? new Set(grant.stickerIds) : undefined,
+        );
         const { pack } = details;
         const stickers = session.visibleStickers(grant, details);
         return {
@@ -264,7 +267,14 @@ export function createDraftServer(
           !(grant.access === "selected" && grant.fillLimit && input.complete)
         )
           throw new ToolError("Provide at least one suggestion.");
-        const details = await library.getPack(packId);
+        const details = await library.getPack(
+          packId,
+          new Set(
+            grant.access === "selected"
+              ? grant.stickerIds
+              : suggestions.map((item) => item.stickerId),
+          ),
+        );
         const visible = session.visibleStickers(grant, details);
         check(details.pack.updatedAt);
         const empty = new Set(
