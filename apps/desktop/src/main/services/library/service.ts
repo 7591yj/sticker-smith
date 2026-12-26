@@ -280,15 +280,15 @@ export class LibraryService {
     );
   }
 
+  async getPackRootPath(packId: string) {
+    const { rootPath } = await this.repo.readPackRecordById(packId);
+    return rootPath;
+  }
   recoveryFolders() {
     return this.repo.recoveryFolders();
   }
   async listPacks(): Promise<StickerPack[]> {
     return this.repo.listPacks();
-  }
-  async getPackRootPath(packId: string) {
-    const { rootPath } = await this.repo.readPackRecordById(packId);
-    return rootPath;
   }
   async getPack(packId: string) {
     const details = await this.repo.getPack(packId);
