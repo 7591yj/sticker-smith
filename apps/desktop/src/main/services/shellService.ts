@@ -80,13 +80,10 @@ export class ShellService {
   }
 
   async revealSticker(input: { packId: string; relativePath?: string }) {
-    const details = await this.libraryService.getPack(input.packId);
+    const rootPath = await this.libraryService.getPackRootPath(input.packId);
+    const folder = path.join(rootPath, "webm");
     if (input.relativePath) {
-      const targetPath = path.join(
-        details.pack.rootPath,
-        "webm",
-        input.relativePath,
-      );
+      const targetPath = path.join(folder, input.relativePath);
       await fs.access(targetPath);
 
       if (
@@ -100,7 +97,7 @@ export class ShellService {
       return;
     }
 
-    await this.revealFolder(path.join(details.pack.rootPath, "webm"));
+    await this.revealFolder(folder);
   }
 
   async exportStickerFolder(input: {
