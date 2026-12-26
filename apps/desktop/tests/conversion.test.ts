@@ -524,3 +524,28 @@ mediaTest(
   },
   30000,
 );
+
+mediaTest("creates the export root once and keeps nested paths", async () => {
+  const { root, library, generate } = await createTestLibrary();
+  const { id: packId } = await library.createPack({ name: "Export" });
+  const file = generate("sample.webm", "-frames:v", "1", "-c:v", "libvpx-vp9");
+  const { imported } = await library.importFiles(packId, [file, file]);
+  const stickerIds = imported.map((item) => item.id);
+  await new ConverterService(library).convert({ packId, stickerIds });
+  const nested = "subfolder/sample.webm";
+  await library.renameSticker({
+    packId,
+    stickerId: stickerIds[0]!,
+    nextRelativePath: nested,
+  });
+
+  const mkdir = vi.spyOn(fs, "mkdir");
+  const target = await new ShellService(library).exportStickerFolder({
+    packId,
+    destinationRoot: root,
+  });
+  expect(mkdir.mock.calls.filter(([dir]) => dir === target)).toHaveLength(1);
+  const original = await fs.readFile(file);
+  for (const name of [nested, imported[1]!.relativePath])
+    expect(await fs.readFile(path.join(target, name))).toEqual(original);
+});
