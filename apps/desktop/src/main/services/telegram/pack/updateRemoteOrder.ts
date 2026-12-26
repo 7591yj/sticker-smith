@@ -7,7 +7,7 @@ import type {
   TelegramTdlibService,
 } from "../tdlib/service";
 
-function singleLaterMove(
+function laterGroupMove(
   order: TelegramRemoteStickerSet["stickers"],
   items: Pick<PackSticker, "telegram">[],
 ) {
@@ -16,9 +16,11 @@ function singleLaterMove(
   const desired = items.map((s) => s.telegram?.stickerId);
   const from = ids.findIndex((id, i) => id !== desired[i]);
   if (from < 0) return;
-  const moved = ids[from];
-  const to = desired.indexOf(moved);
-  if (to < from + 2) return;
+  const first = desired[from];
+  if (!first) return;
+  const width = ids.indexOf(first) - from;
+  const to = desired.indexOf(ids[from]);
+  if (width <= 0 || width >= to - from) return;
   if (
     order.some((s) => !s.stickerId?.trim() || !s.fileId?.trim()) ||
     new Set(ids).size !== ids.length ||
@@ -26,9 +28,10 @@ function singleLaterMove(
   )
     return;
 
-  ids.splice(from, 1);
-  ids.splice(to, 0, moved);
-  if (ids.every((id, i) => id === desired[i])) return { from, to };
+  const moved = ids.splice(from, width);
+  ids.splice(to, 0, ...moved);
+  if (ids.every((id, i) => id === desired[i]))
+    return { from, width, end: to + width - 1 };
 }
 
 export async function reorderRemoteStickers(
@@ -66,8 +69,11 @@ export async function reorderRemoteStickers(
     await checkpoint();
   }
 
-  const single = singleLaterMove(order, items);
-  if (single) return move(single.from, single.to);
+  const group = laterGroupMove(order, items);
+  if (group) {
+    for (let i = 0; i < group.width; i++) await move(group.from, group.end);
+    return;
+  }
   for (const [position, sticker] of items.entries()) {
     const index = order.findIndex(
       (s) => s.stickerId === sticker.telegram?.stickerId,
