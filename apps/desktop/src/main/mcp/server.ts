@@ -304,7 +304,7 @@ export function createDraftServer(
     (input) =>
       once("stage_import", input, async (grant, check) => {
         const { packId } = input;
-        const { pack } = await library.getPack(packId);
+        const { pack } = await library.getPack(packId, new Set());
         check(pack.updatedAt);
         if (choosingFiles)
           throw new ToolError("Another import is awaiting file selection.");
@@ -453,7 +453,7 @@ export function createDraftServer(
         "Check title, sticker count, cover and media in Sticker Smith.",
       );
     }
-    check((await library.getPack(input.packId)).pack.updatedAt);
+    check((await library.getPack(input.packId, new Set())).pack.updatedAt);
     return { details, shortName: target.data };
   }
   server.registerTool(
