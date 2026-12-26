@@ -130,10 +130,6 @@ export class TelegramPackMediaDownloader {
     });
 
     try {
-      await this.options.mirrorService.markStickerQueued(
-        input.packId,
-        input.asset.id,
-      );
       await this.options.mirrorService.markStickerDownloading(
         input.packId,
         input.asset.id,

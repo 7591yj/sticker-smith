@@ -77,14 +77,6 @@ export class TelegramMirrorService {
     });
   }
 
-  async markStickerQueued(packId: string, stickerId: string) {
-    await this.libraryService.setTelegramStickerDownloadState({
-      packId,
-      stickerId,
-      downloadState: "queued",
-    });
-  }
-
   async markStickerDownloading(packId: string, stickerId: string) {
     await this.libraryService.setTelegramStickerDownloadState({
       packId,

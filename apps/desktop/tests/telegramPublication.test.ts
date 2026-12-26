@@ -1,4 +1,5 @@
 // @vitest-environment node
+import fs from "node:fs/promises";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { createTestLibrary, tags, mediaTest } from "./testLibrary";
@@ -727,4 +728,54 @@ it("unlocks an interrupted first upload only after confirming the link is unused
   await expect(unlockUnsentDraft(mutations, input)).rejects.toThrow(
     /status changed/,
   );
+});
+
+it("resumes queued media with one state write before each download attempt", async () => {
+  const { root, settings, library } = await createTestLibrary();
+  const remote = remoteSet(["1"]);
+  remote.stickers[0]!.numericFileId = 1;
+  const { record } = await new TelegramMirrorService(library).upsertStickerSet({
+    stickerSet: remote,
+    thumbnailPath: null,
+  });
+  const packId = record.id;
+  const stickerId = record.stickers[0]!.id;
+  await library.setTelegramStickerDownloadState({
+    packId,
+    stickerId,
+    downloadState: "queued",
+  });
+
+  const reopened = new LibraryService(settings);
+  const { syncService, client } = fakeSession(settings, reopened);
+  const writes = vi.spyOn(reopened, "setTelegramStickerDownloadState");
+  vi.spyOn(client, "getStickerSet").mockResolvedValue(remote);
+  const localPath = path.join(root, "download.webm");
+  await fs.writeFile(localPath, "fixture");
+  const download = vi
+    .spyOn(client, "downloadFile")
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValue({
+      ...remote.stickers[0]!,
+      localPath,
+      isDownloaded: true,
+      size: 7,
+      downloadedSize: 7,
+    });
+
+  await syncService.downloadPackMedia({ packId });
+  expect((await reopened.getPack(packId)).stickers[0]?.downloadState).toBe(
+    "failed",
+  );
+  await syncService.downloadPackMedia({ packId });
+  expect((await reopened.getPack(packId)).stickers[0]?.downloadState).toBe(
+    "ready",
+  );
+  expect(download).toHaveBeenCalledTimes(2);
+  expect(writes).toHaveBeenCalledBefore(download);
+  expect(writes.mock.calls.map(([input]) => input.downloadState)).toEqual([
+    "downloading",
+    "failed",
+    "downloading",
+  ]);
 });
