@@ -232,7 +232,11 @@ mediaTest(
     await expect(publishLocalPack(mutations, input)).rejects.toThrow(/emoji/);
     expect(check).not.toHaveBeenCalled();
     await library.setManyStickerEmojis({ packId, stickerIds, emojis: tags });
+    const stat = vi.spyOn(fs, "stat");
     await expect(publishLocalPack(mutations, input)).rejects.toThrow(/Retry/);
+    expect(
+      stat.mock.calls.filter(([file]) => String(file).endsWith(".webm")),
+    ).toHaveLength(3);
     expect(emit.mock.calls.at(-1)?.[0].type).toBe("publish_failed");
     expect(create).toHaveBeenCalledTimes(1);
     expect(cover).toHaveBeenCalledTimes(1);
@@ -304,10 +308,12 @@ mediaTest(
       stickerSetId: "91",
       fileId: "remote-2",
     });
-    await updateTelegramPack(mutations, {
-      packId,
-      review: (await loadReview(mutations, packId)).review,
-    });
+    const { review } = await loadReview(mutations, packId);
+    const stat = vi.spyOn(fs, "stat");
+    await updateTelegramPack(mutations, { packId, review });
+    expect(
+      stat.mock.calls.filter(([file]) => String(file).endsWith(".webm")),
+    ).toHaveLength(1);
     await updateTelegramPack(mutations, {
       packId,
       review: (await loadReview(mutations, packId)).review,

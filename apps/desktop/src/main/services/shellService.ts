@@ -105,7 +105,7 @@ export class ShellService {
     destinationRoot: string;
     profile?: ExportProfile;
   }) {
-    const details = await this.libraryService.getPack(input.packId);
+    const details = await this.libraryService.getReviewManifest(input.packId);
     const stickerRoot = path.resolve(details.pack.rootPath, "webm");
     const destinationRoot = path.resolve(input.destinationRoot);
     const profile = input.profile ?? details.pack.exportProfile;
