@@ -555,13 +555,14 @@ export function StickerList({
                 }
               }}
               onTrim={async (trim) => {
-                const result = await window.stickerSmith.conversion.convert({
-                  packId,
-                  stickerIds: [single.id],
-                  trim,
-                });
+                const result =
+                  await window.stickerSmith.conversion.convertSelected({
+                    packId,
+                    stickerIds: [single.id],
+                    trim,
+                  });
                 await refresh();
-                const saved = result.stickers.find((i) => i.id === single.id);
+                const saved = result.find((i) => i.id === single.id);
                 if (
                   !saved ||
                   saved.trim?.start !== trim?.start ||
