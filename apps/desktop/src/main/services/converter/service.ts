@@ -64,6 +64,7 @@ export class ConverterService {
     const context = await this.libraryService.getConversionContext(
       packId,
       stickerIds,
+      { returnSelectedOnly },
     );
     if ("stickers" in context) return context;
     const { pack, selected } = context;

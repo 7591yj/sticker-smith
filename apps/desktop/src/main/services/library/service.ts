@@ -721,9 +721,15 @@ export class LibraryService {
     return this.recordConversionFailures(packId, [stickerId]);
   }
 
-  async getConversionContext(packId: string, stickerIds: string[]) {
+  async getConversionContext(
+    packId: string,
+    stickerIds: string[],
+    { returnSelectedOnly = false } = {},
+  ) {
     const ids = new Set(stickerIds);
-    const context = await this.repo.getConversionSelection(packId, ids);
+    const context = await this.repo.getConversionSelection(packId, ids, {
+      returnSelectedOnly,
+    });
     if ("stickers" in context) return this.withHistory(context);
     const { selected } = context;
     if (
