@@ -125,6 +125,10 @@ export const listStickersSchema = z.object({
   packId: packIdSchema,
 });
 
+export const getPackSchema = listStickersSchema.extend({
+  stickerIds: z.array(stickerIdSchema).min(1).optional(),
+});
+
 export const revealStickerSchema = z.object({
   packId: packIdSchema,
   relativePath: z.string().min(1).optional(),

@@ -7,6 +7,7 @@ import { SettingsService } from "../src/main/services/settingsService";
 import { LibraryService } from "../src/main/services/library/service";
 
 vi.mock("electron", () => ({
+  shell: { showItemInFolder: vi.fn(), openPath: vi.fn().mockResolvedValue("") },
   app: {
     isPackaged: Boolean(process.env.STICKER_SMITH_BACKEND_DIR),
     getAppPath: () => process.cwd(),

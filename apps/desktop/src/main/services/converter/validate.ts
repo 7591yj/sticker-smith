@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import {
   webmProbeSchema,
   type ConversionMode,
+  type StickerItem,
   type StickerPackDetails,
 } from "@sticker-smith/shared";
 import { createHash } from "node:crypto";
@@ -75,19 +76,36 @@ async function verifySingleFrameSource(
 }
 
 export async function validateOutputWithHash(
-  file: string,
+  output: string | StickerItem,
   mode: ConversionMode,
   backend: BackendCommand,
   source?: string,
 ) {
-  const stat = await fs.stat(file);
+  const file = typeof output === "string" ? output : output.absolutePath;
+  const sticker = typeof output === "string" ? undefined : output;
+  const readError = (error: unknown) => {
+    throw sticker ? Error("File is unavailable") : error;
+  };
+  const stat = await fs.stat(file).catch(readError);
+  if (
+    sticker &&
+    (!stat.isFile() || !sticker.sha256 || sticker.sizeBytes !== stat.size)
+  )
+    throw Error("File is unavailable");
   if (
     !stat.isFile() ||
     !stat.size ||
     stat.size > (mode === "icon" ? 32 : 256) * 1024
   )
     throw Error("Empty or oversized output");
-  const buffer = await fs.readFile(file);
+  const buffer = await fs.readFile(file).catch(readError);
+  if (
+    sticker &&
+    !sticker.telegram &&
+    !sticker.sourceRelativePath &&
+    !isWebmHeader(buffer)
+  )
+    throw Error("File is unavailable");
   if (buffer.length !== stat.size)
     throw Error("File changed during validation");
   const sha256 = createHash("sha256").update(buffer).digest("hex");
@@ -251,22 +269,24 @@ export async function validatePackFiles(details: StickerPackDetails) {
   const backend = await resolveBackendCommand();
   const concurrency = 16;
   let nextIndex = 0;
+  let failed = false;
   async function worker() {
-    while (nextIndex < details.stickers.length) {
+    while (!failed && nextIndex < details.stickers.length) {
       const sticker = details.stickers[nextIndex++]!;
       try {
         if (sticker.downloadState && sticker.downloadState !== "ready")
           throw Error("File is unavailable");
         const { sha256 } = await validateOutputWithHash(
-          sticker.absolutePath,
+          sticker,
           !sticker.telegram && sticker.id === details.pack.iconStickerId
             ? "icon"
             : "sticker",
           backend,
         );
-        if (!sticker.sha256 || sticker.sha256 !== sha256)
+        if (sticker.sha256 !== sha256)
           throw Error("File has changed since import");
       } catch (error) {
+        failed = true;
         throw Error(
           `${sticker.originalFileName ?? sticker.relativePath} needs repair. ${error instanceof Error ? error.message : String(error)}`,
         );

@@ -58,7 +58,15 @@ export class TelegramMirrorStore {
       upsertInput: input,
       storedThumbnailPath,
     });
-    await reconcileTelegramMirrorStickers(record, rootPath);
+    const allStickerPathsAreNew =
+      existing === null &&
+      input.stickers.every(
+        (sticker) =>
+          sticker.id === undefined && sticker.downloadState === "missing",
+      );
+    if (!allStickerPathsAreNew) {
+      await reconcileTelegramMirrorStickers(record, rootPath);
+    }
     compactStickerOrders(record);
     await this.repo.writePackRecord(rootPath, record);
     return { record, rootPath };

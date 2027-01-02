@@ -12,6 +12,7 @@ import { stickerPackRecordSchema } from "@sticker-smith/shared";
 
 import type { SettingsService } from "../settingsService";
 import { hasWebmHeader } from "../converter/webmHeader";
+import { telegramPackHasPendingEdits } from "./pendingEdits";
 import { sortPackRecord } from "./normalizer";
 import { isWithinDirectory, pathExists } from "../../utils/fsUtils";
 
@@ -281,13 +282,10 @@ export class PackRepository {
     }
   }
 
-  private async readEntry(rootPath: string, knownStamp?: string | null) {
+  private async readEntry(rootPath: string) {
     try {
       const stamp =
-        knownStamp !== undefined
-          ? (knownStamp ?? undefined)
-          : ((await fileStamp(resolvePackPaths(rootPath).packFilePath)) ??
-            undefined);
+        (await fileStamp(resolvePackPaths(rootPath).packFilePath)) ?? undefined;
       const cached = this.index.get(rootPath);
       if (stamp && cached?.stamp === stamp) {
         return {
@@ -424,7 +422,7 @@ export class PackRepository {
     );
   }
 
-  async listPacks() {
+  private async scanPacks() {
     await this.ensureReady();
     let entries;
     try {
@@ -449,16 +447,25 @@ export class PackRepository {
       if (!roots.has(root)) this.unreadable.delete(root);
 
     const packs = await Promise.all(
-      [...roots].map(async (root) => {
-        const stamp = await fileStamp(resolvePackPaths(root).packFilePath);
-        const cached = this.index.get(root);
-        if (stamp && cached?.stamp === stamp) return cached.pack;
-        return (await this.readEntry(root, stamp))?.pack;
-      }),
+      [...roots].map((root) => this.readEntry(root)),
     );
-    return structuredClone(packs)
-      .filter((pack): pack is StickerPack => pack !== undefined)
-      .sort((a, b) => a.name.localeCompare(b.name));
+    return packs
+      .filter((entry) => entry !== null)
+      .sort((a, b) => a.pack.name.localeCompare(b.pack.name));
+  }
+
+  async listPacks() {
+    const entries = await this.scanPacks();
+    return structuredClone(entries.map(({ pack }) => pack));
+  }
+
+  async getTelegramPacksWithPendingEdits() {
+    const pending = new Map<string, string>();
+    for (const { record } of await this.scanPacks()) {
+      if (!pending.has(record.id) && telegramPackHasPendingEdits(record))
+        pending.set(record.id, record.name);
+    }
+    return Array.from(pending, ([packId, name]) => ({ packId, name }));
   }
 
   async getPack(packId: string, stickerIds?: ReadonlySet<string>) {

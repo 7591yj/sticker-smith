@@ -57,7 +57,7 @@ export async function unlockUnsentDraft(
   { auth, libraryService }: TelegramPackMutationServiceOptions,
   { packId, revision }: PackRevisionInput,
 ) {
-  const details = await libraryService.getPack(packId);
+  const details = await libraryService.getPack(packId, new Set());
   const { pack } = details;
   const pending = pack.publication;
   if (
@@ -120,7 +120,7 @@ export async function publishLocalPack(
   const { sessionUser } = await auth.requireConnectedState();
   if (!sessionUser) throw Error("A Telegram user session is required.");
   const details =
-    options.review?.details ?? (await libraryService.getPack(packId));
+    options.review?.details ?? (await libraryService.getReviewManifest(packId));
   if (revision && revision !== details.pack.updatedAt)
     throw Error("The draft changed. Review again.");
   const { publication, telegram } = details.pack;

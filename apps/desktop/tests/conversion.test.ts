@@ -48,6 +48,22 @@ it("keeps monotonic job totals beyond the history limit and ignores a late compl
   ).toEqual([{ jobId: "b", type: "job_started", taskCount: 2 }]);
 });
 
+it("stops starting file checks as soon as a sticker is unavailable", async () => {
+  const { library, root } = await createTestLibrary();
+  const pack = await library.createPack({ name: "Unavailable" });
+  const source = path.join(root, "missing.webm");
+  await fs.writeFile(source, "unconverted");
+  const { imported } = await library.importFiles(pack.id, [source, source]);
+  const next = imported[1]!;
+  next.downloadState = "ready";
+  const stat = vi.spyOn(fs, "stat");
+
+  await expect(validatePackFiles({ pack, stickers: imported })).rejects.toThrow(
+    "missing.webm needs repair. File is unavailable",
+  );
+  expect(stat).not.toHaveBeenCalledWith(next.absolutePath);
+});
+
 mediaTest(
   "converts PNG and MP4, preserves sources and edits, exports only validated members and skips re-encoding WebM",
   async () => {
@@ -232,6 +248,78 @@ mediaTest(
     expect(sticker[144 * 512 + 256]).toBeGreaterThan(247);
   },
   60000,
+);
+
+it("reports unavailable manifest files without exposing filesystem errors", async () => {
+  const { root, library } = await createTestLibrary();
+  const pack = await library.createPack({ name: "Unavailable" });
+  const file = path.join(root, "sample.webm");
+  await fs.writeFile(file, "bad");
+  await library.importFiles(pack.id, [file]);
+  const details = await library.getReviewManifest(pack.id);
+  const item = details.stickers[0]!;
+  item.downloadState = "ready";
+  item.sha256 = "recorded";
+  item.sizeBytes = 3;
+  const unavailable = () =>
+    expect(validatePackFiles(details)).rejects.toThrow(
+      /^sample\.webm needs repair\. File is unavailable$/,
+    );
+
+  await unavailable();
+  await fs.mkdir(item.absolutePath);
+  await unavailable();
+  await fs.rmdir(item.absolutePath);
+  await fs.copyFile(file, item.absolutePath);
+  item.sizeBytes++;
+  await unavailable();
+  item.sizeBytes--;
+  item.sha256 = null;
+  await unavailable();
+  item.sha256 = "recorded";
+  delete item.sourceRelativePath;
+  await unavailable();
+});
+
+mediaTest(
+  "validates legacy exports with one stat and one read per file",
+  async () => {
+    const { root, library, generate } = await createTestLibrary();
+    const { id: packId } = await library.createPack({ name: "Legacy" });
+    const source = generate(
+      "ready.webm",
+      "-frames:v",
+      "1",
+      "-c:v",
+      "libvpx-vp9",
+    );
+    const { imported } = await library.importFiles(packId, [source]);
+    const details = await new ConverterService(library).convert({
+      packId,
+      stickerIds: [imported[0]!.id],
+    });
+    const item = details.stickers[0]!;
+    delete item.sourceRelativePath;
+    await library.saveReviewedProject(details);
+    const stat = vi.spyOn(fs, "stat");
+    const read = vi.spyOn(fs, "readFile");
+    const open = vi.spyOn(fs, "open");
+    await new ShellService(library).exportStickerFolder({
+      packId,
+      destinationRoot: root,
+    });
+    expect(open).not.toHaveBeenCalledWith(item.absolutePath, "r");
+    expect(
+      stat.mock.calls.filter(([file]) => file === item.absolutePath),
+    ).toHaveLength(1);
+    expect(
+      read.mock.calls.filter(([file]) => file === item.absolutePath),
+    ).toHaveLength(1);
+    item.sha256 = "different";
+    await expect(validatePackFiles(details)).rejects.toThrow(
+      "File has changed since import",
+    );
+  },
 );
 
 mediaTest(
@@ -524,3 +612,28 @@ mediaTest(
   },
   30000,
 );
+
+mediaTest("creates the export root once and keeps nested paths", async () => {
+  const { root, library, generate } = await createTestLibrary();
+  const { id: packId } = await library.createPack({ name: "Export" });
+  const file = generate("sample.webm", "-frames:v", "1", "-c:v", "libvpx-vp9");
+  const { imported } = await library.importFiles(packId, [file, file]);
+  const stickerIds = imported.map((item) => item.id);
+  await new ConverterService(library).convert({ packId, stickerIds });
+  const nested = "subfolder/sample.webm";
+  await library.renameSticker({
+    packId,
+    stickerId: stickerIds[0]!,
+    nextRelativePath: nested,
+  });
+
+  const mkdir = vi.spyOn(fs, "mkdir");
+  const target = await new ShellService(library).exportStickerFolder({
+    packId,
+    destinationRoot: root,
+  });
+  expect(mkdir.mock.calls.filter(([dir]) => dir === target)).toHaveLength(1);
+  const original = await fs.readFile(file);
+  for (const name of [nested, imported[1]!.relativePath])
+    expect(await fs.readFile(path.join(target, name))).toEqual(original);
+});
