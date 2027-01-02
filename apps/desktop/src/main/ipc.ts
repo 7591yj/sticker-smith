@@ -183,6 +183,8 @@ async function importStickerFiles(input: unknown) {
       })
     ).filePaths;
 
+  if (payload.filePaths === undefined && filePaths.length === 0)
+    return { imported: [], skipped: [] };
   const result = await drafts.importFiles({
     packId: payload.packId,
     filePaths,

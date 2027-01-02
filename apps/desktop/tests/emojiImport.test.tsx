@@ -492,3 +492,55 @@ it("holds automatic picks until staged review choices have been saved", async ()
     await act(async () => root.unmount());
   }
 });
+
+it.each([true, false])(
+  "refreshes saved emoji details only while the imported pack is selected (switched away: %s)",
+  async (switched) => {
+    const other = createPack({ id: "other", name: "Other" });
+    let created = false;
+    installStickerSmithMock({
+      getState: async () => createDisconnectedTelegramState(),
+      syncOwnedPacks: vi.fn(),
+      list: async () => (created ? [pack, other] : []),
+      get: async (id) =>
+        id === pack.id ? details : { pack: other, stickers: [] },
+    });
+    const pending = Promise.withResolvers<void>();
+    const fillEmptyEmojis = vi.fn(() => pending.promise);
+    Object.assign(window.stickerSmith, {
+      stickers: {
+        personalize: async () => ({ predictions: results, learned: 0 }),
+        fillEmptyEmojis,
+      },
+    });
+    Object.assign(window.stickerSmith.packs, {
+      createFromFiles: async () => {
+        created = true;
+        return details;
+      },
+    });
+    storeImportPreference({ source: "local" });
+    const { root, container } = await renderApp();
+    const click = async (label: string) => {
+      const button = [...container.querySelectorAll("button")].find((item) =>
+        item.textContent?.startsWith(label),
+      );
+      await act(async () => button!.click());
+    };
+    try {
+      await click("Choose files");
+      expect(fillEmptyEmojis).toHaveBeenCalledOnce();
+      if (switched) await click(other.name);
+      const get = vi.mocked(window.stickerSmith.packs.get).mockClear();
+      const list = vi.mocked(window.stickerSmith.packs.list).mockClear();
+      await act(async () => pending.resolve());
+      expect(fillEmptyEmojis).toHaveBeenCalledOnce();
+      expect(list).toHaveBeenCalledOnce();
+      expect(get).toHaveBeenCalledTimes(switched ? 0 : 1);
+      if (switched) await click(pack.name);
+      expect(get).toHaveBeenCalledExactlyOnceWith(pack.id);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  },
+);

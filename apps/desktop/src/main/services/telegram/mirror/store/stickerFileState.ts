@@ -2,7 +2,6 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { hashEmojiList, type StickerPackRecord } from "@sticker-smith/shared";
 import {
-  hydratePackDetails,
   type PackRepository,
   resolvePackPaths,
 } from "../../../pack/repository";
@@ -92,7 +91,6 @@ export async function writeTelegramStickerFile(
         input.baselineEmojiHash ?? hashEmojiList(sticker.emojiList);
     }
     await repo.writePackRecord(rootPath, record);
-    return hydratePackDetails(record, rootPath);
   });
 }
 
@@ -109,6 +107,5 @@ export async function setTelegramStickerDownloadState(
     const sticker = requireSticker(record, input.stickerId);
     sticker.downloadState = input.downloadState;
     await repo.writePackRecord(rootPath, record);
-    return hydratePackDetails(record, rootPath);
   });
 }

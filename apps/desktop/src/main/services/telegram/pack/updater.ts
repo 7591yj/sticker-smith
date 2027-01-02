@@ -28,7 +28,8 @@ export async function updateTelegramPack(
 ) {
   const { sessionUser } = await options.auth.requireConnectedState();
   const details =
-    options.review?.details ?? (await options.libraryService.getPack(packId));
+    options.review?.details ??
+    (await options.libraryService.getReviewManifest(packId));
   const { telegram } = details.pack;
   if (
     !sessionUser ||

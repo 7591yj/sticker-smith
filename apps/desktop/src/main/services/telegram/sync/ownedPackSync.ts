@@ -16,7 +16,9 @@ export async function runOwnedPackSync(
 
   const stickerSets = await options.auth.tdlibService.getOwnedStickerSets();
   const packIds: string[] = [];
-  const projects = await options.libraryService.listPacks();
+  const projects = stickerSets.length
+    ? await options.libraryService.listPacks()
+    : [];
 
   for (const stickerSet of stickerSets) {
     const pending = projects.find(

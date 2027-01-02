@@ -2,6 +2,7 @@ import { useMediaQuery } from "@mui/material";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent,
@@ -169,9 +170,20 @@ export function useLibraryModel({
     setSelectedPackId(pack.id);
     setCreateDialogOpen(false);
   };
-  const importEmoji = useImportEmoji({ refreshDetails, refreshPacks });
   const currentSelection = useRef(selectedPackId);
-  currentSelection.current = selectedPackId;
+  useLayoutEffect(() => {
+    currentSelection.current = selectedPackId;
+  }, [selectedPackId]);
+  const refreshSelectedDetails = useCallback(
+    async (id: string) => {
+      if (currentSelection.current === id) return refreshDetails(id);
+    },
+    [refreshDetails],
+  );
+  const importEmoji = useImportEmoji({
+    refreshDetails: refreshSelectedDetails,
+    refreshPacks,
+  });
   const importProject = async (folder: boolean) => {
     const before = selectedPackId;
     const result = await (folder

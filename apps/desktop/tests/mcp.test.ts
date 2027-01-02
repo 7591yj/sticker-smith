@@ -112,6 +112,26 @@ async function fixture() {
   };
 }
 
+it("skips library scans before sharing and after the last selection expires", async () => {
+  const { library, session, packId, call } = await fixture();
+  const listPacks = vi.spyOn(library, "listPacks");
+  expect(await call("list_projects")).toEqual([]);
+  expect(listPacks).not.toHaveBeenCalled();
+
+  session.setAccess({
+    packId,
+    access: "selected",
+    revision: "outdated",
+    stickerIds: ["selected"],
+  });
+  expect(await call("list_projects")).toEqual([]);
+  expect(session.shared(packId)).toBe(false);
+  expect(listPacks).toHaveBeenCalledTimes(1);
+
+  expect(await call("list_projects")).toEqual([]);
+  expect(listPacks).toHaveBeenCalledTimes(1);
+});
+
 it("exposes only draft tools and checks access again on replay, job lookup and media", async () => {
   const {
     root,
@@ -210,6 +230,33 @@ it("serializes revisions with desktop edits, and rejects a reused key with diffe
     call("rename_draft", { ...change, revision: previous, requestId: "c" }),
   ).rejects.toThrow(/changed/);
   expect((await library.getPack(packId)).pack.name).toBe("Desktop");
+});
+
+it("refreshes review state alone for access changes and the pack for edits", async () => {
+  const { session, packId, pack, library, share, call } = await fixture();
+  const notify = vi.mocked(session.notify);
+  share();
+  const grant = session.grant(packId);
+  const details = await library.getPack(packId);
+  const plan = session.prepare(grant, details, "sample_pack");
+  notify.mockClear();
+  share("media");
+  expect(plan.status).toBe("expired");
+  expect(() => session.check(grant)).toThrow("Access changed");
+  share("none");
+  share();
+  expect(notify.mock.calls).toEqual([[], [], []]);
+
+  await call("rename_draft", {
+    packId,
+    revision: pack.updatedAt,
+    name: "Updated",
+    requestId: "rename",
+  });
+  expect(notify).toHaveBeenLastCalledWith(packId);
+  session.close();
+  expect(notify).toHaveBeenLastCalledWith();
+  expect(session.shared(packId)).toBe(false);
 });
 
 it("revocation during the file picker cancels the import without disclosing paths", async () => {
@@ -461,46 +508,69 @@ mediaTest(
   },
 );
 
+async function reviewedMirror() {
+  const { library, generate, tdlibService, remote, connect, session, call } =
+    await fixture();
+  const file = generate("sample.webm", "-t", "0.2", "-c:v", "libvpx-vp9");
+  remote.stickers.push({
+    ...remote.stickers[0]!,
+    position: 1,
+    stickerId: "2",
+    fileId: "remote-2",
+    fileUniqueId: "2",
+  });
+  const { record } = await new TelegramMirrorService(library).upsertStickerSet({
+    stickerSet: remote,
+    thumbnailPath: null,
+  });
+  const packId = record.id;
+  const stickerId = record.stickers[0]!.id;
+  await library.writeTelegramStickerFile({
+    packId,
+    stickerId,
+    sourceFilePath: file,
+  });
+  await library.deleteSticker({ packId, stickerId: record.stickers[1]!.id });
+  await library.setStickerEmojis({ packId, stickerId, emojis: ["👍"] });
+  const { updatedAt: revision } = await library.renamePack({
+    packId,
+    name: "New",
+  });
+  session.setAccess({ packId, access: "draft" });
+  connect();
+  const remove = vi
+    .spyOn(tdlibService, "removeStickerFromSet")
+    .mockResolvedValue();
+  const emoji = vi.spyOn(tdlibService, "setStickerEmojis").mockResolvedValue();
+  await call("prepare_release", { packId, revision, requestId: "mirror" });
+  const id = session.state().plans[0]!.planId;
+  const view = await session.inspect(id);
+  return { library, packId, session, call, remote, remove, emoji, id, view };
+}
+
+mediaTest(
+  "rejects a draft edited between a reviewed emoji update and a removal",
+  async () => {
+    const { library, packId, session, remote, remove, emoji, id, view } =
+      await reviewedMirror();
+    expect(view.removals).toMatchObject([{ id: "2" }]);
+    emoji.mockImplementation(async (input) => {
+      remote.stickers[0]!.emojiList = input.emojis;
+      await library.renamePack({ packId, name: "Edited during release" });
+    });
+    await expect(session.approve(id, view.reviewId)).rejects.toThrow(
+      "Draft changed. Review again.",
+    );
+    expect(emoji).toHaveBeenCalledTimes(1);
+    expect(remove).not.toHaveBeenCalled();
+  },
+);
+
 mediaTest(
   "shows actual mirror changes and refuses remote drift even if it matches the desired title",
   async () => {
-    const { library, generate, tdlibService, remote, connect, session, call } =
-      await fixture();
-    const file = generate("sample.webm", "-t", "0.2", "-c:v", "libvpx-vp9");
-    remote.stickers.push({
-      ...remote.stickers[0]!,
-      position: 1,
-      stickerId: "2",
-      fileId: "remote-2",
-      fileUniqueId: "2",
-    });
-    const { record } = await new TelegramMirrorService(
-      library,
-    ).upsertStickerSet({ stickerSet: remote, thumbnailPath: null });
-    const packId = record.id;
-    const stickerId = record.stickers[0]!.id;
-    await library.writeTelegramStickerFile({
-      packId,
-      stickerId,
-      sourceFilePath: file,
-    });
-    await library.deleteSticker({ packId, stickerId: record.stickers[1]!.id });
-    await library.setStickerEmojis({ packId, stickerId, emojis: ["👍"] });
-    const { updatedAt: revision } = await library.renamePack({
-      packId,
-      name: "New",
-    });
-    session.setAccess({ packId, access: "draft" });
-    connect();
-    const remove = vi
-      .spyOn(tdlibService, "removeStickerFromSet")
-      .mockResolvedValue();
-    const emoji = vi
-      .spyOn(tdlibService, "setStickerEmojis")
-      .mockResolvedValue();
-    await call("prepare_release", { packId, revision, requestId: "mirror" });
-    const id = session.state().plans[0]!.planId;
-    const view = await session.inspect(id);
+    const { library, packId, session, call, remote, remove, emoji, id, view } =
+      await reviewedMirror();
     expect(view).toMatchObject({
       operation: "Update",
       previousTitle: "Sample",

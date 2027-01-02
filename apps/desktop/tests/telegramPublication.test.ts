@@ -4,12 +4,14 @@ import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { createTestLibrary, tags, mediaTest } from "./testLibrary";
 import {
+  compareProject,
   loadReview,
   resolveReview,
 } from "../src/main/services/telegram/pack/projectReview";
 import type { SettingsService } from "../src/main/services/settingsService";
 import { LibraryService } from "../src/main/services/library/service";
 import { ConverterService } from "../src/main/services/converter/service";
+import { TelegramService } from "../src/main/services/telegram/service";
 import { TelegramMirrorService } from "../src/main/services/telegram/mirror/service";
 import { mapStickerSet } from "../src/main/services/telegram/tdlib/stickerMapping";
 import { TelegramTdlibStickerService } from "../src/main/services/telegram/tdlib/stickers";
@@ -17,6 +19,7 @@ import { TelegramTdlibService } from "../src/main/services/telegram/tdlib/servic
 import {
   TelegramAuthService,
   createDefaultState,
+  describeUnsupportedStickerSet,
 } from "../src/main/services/telegram/auth/service";
 import { TelegramSyncService } from "../src/main/services/telegram/sync/service";
 import { TelegramSecretsService } from "../src/main/services/telegram/secrets/service";
@@ -28,7 +31,7 @@ import { updateTelegramPack } from "../src/main/services/telegram/pack/updater";
 import { assertRemoteBaseline } from "../src/main/services/telegram/pack/updateStickers";
 import { getStickerStatus } from "../src/renderer/components/stickerList/stickerStatus";
 
-function remoteSet(ids = ["1", "2"]) {
+function remoteSet(ids = ["1", "2"], format = "stickerFormatWebm") {
   return mapStickerSet({
     id: "91",
     name: "sample_pack",
@@ -36,7 +39,7 @@ function remoteSet(ids = ["1", "2"]) {
     emojis: ids.map(() => ({ emojis: tags })),
     stickers: ids.map((id) => ({
       emoji: "🙂",
-      format: { _: "stickerFormatWebm" },
+      format: { _: format },
       sticker: { remote: { unique_id: id, id: `remote-${id}` } },
     })),
   });
@@ -59,6 +62,56 @@ function fakeSession(settings: SettingsService, library: LibraryService) {
   const mutations = { ...options, syncService };
   return { syncService, mutations, client, emit, mirrorService };
 }
+
+it("completes unsupported sync without rewriting matching metadata", async () => {
+  const { settings, library } = await createTestLibrary();
+  const { syncService, mirrorService, emit } = fakeSession(settings, library);
+  const mark = vi.spyOn(mirrorService, "markPackSyncState");
+  const remote = remoteSet(["1"], "stickerFormatWebp");
+
+  const packId = await syncService.syncRemoteStickerSet(remote);
+
+  expect(mark).not.toHaveBeenCalled();
+  expect((await library.getPack(packId)).pack.telegram).toMatchObject({
+    syncState: "unsupported",
+    lastSyncError: describeUnsupportedStickerSet(remote),
+  });
+  expect(emit).toHaveBeenCalledExactlyOnceWith({
+    type: "pack_sync_completed",
+    packId,
+    stickerSetId: remote.stickerSetId,
+  });
+});
+
+it.each(["error", "unsupported"] as const)(
+  "repairs mismatched metadata when upsert returns an existing %s pack",
+  async (syncState) => {
+    const { settings, library } = await createTestLibrary();
+    const { syncService, mirrorService, emit } = fakeSession(settings, library);
+    const remote = remoteSet(["1"], "stickerFormatWebp");
+    const error = describeUnsupportedStickerSet(remote);
+    const existing = await mirrorService.upsertStickerSet({
+      stickerSet: remote,
+      thumbnailPath: null,
+      includeStickers: false,
+      syncState,
+      lastSyncError: syncState === "unsupported" ? "Previous error" : error,
+    });
+    vi.spyOn(mirrorService, "upsertStickerSet").mockResolvedValueOnce(existing);
+
+    const packId = await syncService.syncRemoteStickerSet(remote);
+
+    expect((await library.getPack(packId)).pack.telegram).toMatchObject({
+      syncState: "unsupported",
+      lastSyncError: error,
+    });
+    expect(emit).toHaveBeenCalledExactlyOnceWith({
+      type: "pack_sync_completed",
+      packId,
+      stickerSetId: remote.stickerSetId,
+    });
+  },
+);
 
 it("keeps drafts on sync, partial inventory, error, restart, and account switch", async () => {
   const { settings, library } = await createTestLibrary();
@@ -112,6 +165,40 @@ it("keeps drafts on sync, partial inventory, error, restart, and account switch"
   expect(() => assertRemoteBaseline(details, remote)).toThrow(/changed/);
 });
 
+it("restores drafts and finishes without listing packs when Telegram returns no sets", async () => {
+  const { settings, library } = await createTestLibrary();
+  const { syncService, client, emit } = fakeSession(settings, library);
+  const restore = vi.spyOn(library, "restoreTelegramDrafts");
+  const fetchSets = vi
+    .spyOn(client, "getOwnedStickerSets")
+    .mockResolvedValue([]);
+  const list = vi.spyOn(library, "listPacks");
+
+  await syncService.syncOwnedPacks();
+
+  expect(restore).toHaveBeenCalledExactlyOnceWith(42);
+  expect(fetchSets).toHaveBeenCalledTimes(1);
+  expect(list).not.toHaveBeenCalled();
+  expect(emit.mock.calls).toEqual([
+    [{ type: "sync_started" }],
+    [{ type: "sync_finished", packIds: [] }],
+  ]);
+});
+
+it("propagates library errors when Telegram returns owned sets", async () => {
+  const { settings, library } = await createTestLibrary();
+  const { syncService, client, emit } = fakeSession(settings, library);
+  vi.spyOn(client, "getOwnedStickerSets").mockResolvedValue([remoteSet()]);
+  vi.spyOn(library, "listPacks").mockRejectedValue(
+    Error("Library unavailable"),
+  );
+
+  await expect(syncService.syncOwnedPacks()).rejects.toThrow(
+    "Library unavailable",
+  );
+  expect(emit).toHaveBeenCalledExactlyOnceWith({ type: "sync_started" });
+});
+
 mediaTest(
   "resumes an interrupted cover after restart without re-creating a published set",
   async () => {
@@ -145,7 +232,11 @@ mediaTest(
     await expect(publishLocalPack(mutations, input)).rejects.toThrow(/emoji/);
     expect(check).not.toHaveBeenCalled();
     await library.setManyStickerEmojis({ packId, stickerIds, emojis: tags });
+    const stat = vi.spyOn(fs, "stat");
     await expect(publishLocalPack(mutations, input)).rejects.toThrow(/Retry/);
+    expect(
+      stat.mock.calls.filter(([file]) => String(file).endsWith(".webm")),
+    ).toHaveLength(3);
     expect(emit.mock.calls.at(-1)?.[0].type).toBe("publish_failed");
     expect(create).toHaveBeenCalledTimes(1);
     expect(cover).toHaveBeenCalledTimes(1);
@@ -217,10 +308,12 @@ mediaTest(
       stickerSetId: "91",
       fileId: "remote-2",
     });
-    await updateTelegramPack(mutations, {
-      packId,
-      review: (await loadReview(mutations, packId)).review,
-    });
+    const { review } = await loadReview(mutations, packId);
+    const stat = vi.spyOn(fs, "stat");
+    await updateTelegramPack(mutations, { packId, review });
+    expect(
+      stat.mock.calls.filter(([file]) => String(file).endsWith(".webm")),
+    ).toHaveLength(1);
     await updateTelegramPack(mutations, {
       packId,
       review: (await loadReview(mutations, packId)).review,
@@ -282,6 +375,66 @@ mediaTest(
   },
   60000,
 );
+
+it("reviews the latest manifest without checking files until resolving conflicts", async () => {
+  const { root, settings, library } = await createTestLibrary();
+  const tdlibService = new TelegramTdlibService();
+  const telegram = new TelegramService(settings, library, { tdlibService });
+  vi.spyOn(
+    TelegramAuthService.prototype,
+    "requireConnectedState",
+  ).mockResolvedValue({
+    ...createDefaultState(),
+    sessionUser: { id: 42, username: null, displayName: "Fixture" },
+  });
+  const remote = remoteSet();
+  vi.spyOn(tdlibService, "getStickerSet").mockResolvedValue(remote);
+  const { record } = await new TelegramMirrorService(library).upsertStickerSet({
+    stickerSet: remote,
+    thumbnailPath: null,
+  });
+  const packId = record.id;
+  const sourceFilePath = path.join(root, "sample.webm");
+  await fs.writeFile(sourceFilePath, "fixture");
+  for (const item of record.stickers)
+    await library.writeTelegramStickerFile({
+      packId,
+      stickerId: item.id,
+      sourceFilePath,
+    });
+
+  const initial = await library.getPack(packId);
+  const stat = vi.spyOn(fs, "stat");
+  const mediaStats = () =>
+    stat.mock.calls.filter(([file]) => String(file).endsWith(".webm"));
+  expect(await telegram.review(packId)).toEqual(
+    compareProject(initial, remote),
+  );
+  expect(mediaStats()).toHaveLength(0);
+
+  await fs.unlink(initial.stickers[0]!.absolutePath);
+  const other = new LibraryService(settings);
+  await other.setStickerEmojis({
+    packId,
+    stickerId: record.stickers[1]!.id,
+    emojis: ["🎉"],
+  });
+  remote.title = "Changed on Telegram";
+  const expected = compareProject(await other.getPack(packId), remote);
+  stat.mockClear();
+  const review = await telegram.review(packId);
+  expect(review).toEqual(expected);
+  expect(mediaStats()).toHaveLength(0);
+
+  const resolved = await telegram.resolveReview({
+    packId,
+    revision: review.revision,
+    fingerprint: review.fingerprint,
+    choices: { title: "telegram" },
+  });
+  expect(mediaStats()).toHaveLength(2);
+  expect(resolved.stickers[0]!.downloadState).toBe("missing");
+});
 
 it("creates the full set in one request and rejects an unconfirmed result", async () => {
   const { root } = await createTestLibrary();
@@ -661,4 +814,54 @@ it("unlocks an interrupted first upload only after confirming the link is unused
   await expect(unlockUnsentDraft(mutations, input)).rejects.toThrow(
     /status changed/,
   );
+});
+
+it("resumes queued media with one state write before each download attempt", async () => {
+  const { root, settings, library } = await createTestLibrary();
+  const remote = remoteSet(["1"]);
+  remote.stickers[0]!.numericFileId = 1;
+  const { record } = await new TelegramMirrorService(library).upsertStickerSet({
+    stickerSet: remote,
+    thumbnailPath: null,
+  });
+  const packId = record.id;
+  const stickerId = record.stickers[0]!.id;
+  await library.setTelegramStickerDownloadState({
+    packId,
+    stickerId,
+    downloadState: "queued",
+  });
+
+  const reopened = new LibraryService(settings);
+  const { syncService, client } = fakeSession(settings, reopened);
+  const writes = vi.spyOn(reopened, "setTelegramStickerDownloadState");
+  vi.spyOn(client, "getStickerSet").mockResolvedValue(remote);
+  const localPath = path.join(root, "download.webm");
+  await fs.writeFile(localPath, "fixture");
+  const download = vi
+    .spyOn(client, "downloadFile")
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValue({
+      ...remote.stickers[0]!,
+      localPath,
+      isDownloaded: true,
+      size: 7,
+      downloadedSize: 7,
+    });
+
+  await syncService.downloadPackMedia({ packId });
+  expect((await reopened.getPack(packId)).stickers[0]?.downloadState).toBe(
+    "failed",
+  );
+  await syncService.downloadPackMedia({ packId });
+  expect((await reopened.getPack(packId)).stickers[0]?.downloadState).toBe(
+    "ready",
+  );
+  expect(download).toHaveBeenCalledTimes(2);
+  expect(writes).toHaveBeenCalledBefore(download);
+  expect(writes.mock.calls.map(([input]) => input.downloadState)).toEqual([
+    "downloading",
+    "failed",
+    "downloading",
+  ]);
 });

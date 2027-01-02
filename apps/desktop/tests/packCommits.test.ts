@@ -34,6 +34,34 @@ async function setup() {
   };
 }
 
+it.each([{ files: [] }, { files: ["notes.txt", "info.pdf"] }])(
+  "preserves the revision, backup and undo when importing $files",
+  async ({ files }) => {
+    const { library } = await createTestLibrary();
+    const { id: packId, rootPath } = await library.createPack({
+      name: "Original",
+    });
+    const { updatedAt: revision } = await library.renamePack({
+      packId,
+      name: "Renamed",
+    });
+    const backup = path.join(rootPath, "pack.json.bak");
+    const before = await fs.readFile(backup, "utf8");
+    const guard = vi.fn();
+
+    expect(await library.importFiles(packId, files, false, guard)).toEqual({
+      imported: [],
+      skipped: files,
+    });
+    expect(guard).toHaveBeenCalledWith(revision);
+    expect((await library.getPack(packId)).pack.updatedAt).toBe(revision);
+    expect(await fs.readFile(backup, "utf8")).toBe(before);
+    expect((await library.undo({ packId, revision })).pack.name).toBe(
+      "Original",
+    );
+  },
+);
+
 it("keeps the last valid backup through a failed save after recovery", async () => {
   const { library, packId, reopen, manifest } = await setup();
   await library.renamePack({ packId, name: "Second" });
@@ -67,6 +95,64 @@ it("preflights every rename and preserves originals on a name collision", async 
   ).rejects.toMatchObject({ code: "ENOENT" });
 });
 
+it("creates a shared output folder once for a batch rename", async () => {
+  const { library, packId, ids, manifest } = await setup();
+  const folder = path.join(path.dirname(manifest), "webm", "batch");
+  const mkdir = vi.spyOn(fs, "mkdir");
+  await library.renameManyStickers({
+    packId,
+    stickerIds: ids,
+    baseName: "batch/sticker",
+  });
+  expect(mkdir.mock.calls.filter(([dir]) => dir === folder)).toHaveLength(1);
+  expect((await fs.readdir(folder)).sort()).toEqual([
+    "sticker-1.webm",
+    "sticker-2.webm",
+    "sticker-3.webm",
+  ]);
+});
+
+it("rolls back on a folder error and prepares each distinct folder again on retry", async () => {
+  const { library, packId, ids, inputs, reopen } = await setup();
+  for (const [index, stickerId] of ids.entries())
+    await library.moveSticker({
+      packId,
+      stickerId,
+      nextDirectory: index === 1 ? "second" : "first",
+    });
+  const before = await reopen();
+  const root = path.join(before.pack.rootPath, "webm");
+  const folders = [path.join(root, "first"), path.join(root, "second")];
+  for (const input of inputs) await fs.writeFile(input.stagedPath, "new");
+  const rename = vi.spyOn(fs, "rename");
+  const originalMkdir = fs.mkdir;
+  const mkdir = vi
+    .spyOn(fs, "mkdir")
+    .mockImplementationOnce(originalMkdir)
+    .mockRejectedValueOnce(Error("folder unavailable"));
+  await expect(library.recordConversionResults(packId, inputs)).rejects.toThrow(
+    "folder unavailable",
+  );
+  expect(mkdir.mock.calls.map(([dir]) => dir)).toEqual(folders);
+  expect(rename).toHaveBeenCalledWith(
+    inputs[0]!.stagedPath,
+    before.stickers[0]!.absolutePath,
+  );
+  expect(await reopen()).toEqual(before);
+  for (const sticker of before.stickers)
+    expect(await fs.readFile(sticker.absolutePath, "utf8")).toBe("old");
+  for (const input of inputs)
+    expect(await fs.readFile(input.stagedPath, "utf8")).toBe("new");
+
+  mkdir.mockClear();
+  await library.recordConversionResults(packId, inputs);
+  expect(
+    mkdir.mock.calls.map(([dir]) => dir).filter((dir) => dir !== root),
+  ).toEqual(folders);
+  for (const sticker of before.stickers)
+    expect(await fs.readFile(sticker.absolutePath, "utf8")).toBe("new");
+});
+
 it("rolls back replacements on manifest failure and can retry after a sticker disappears", async () => {
   const { library, packId, ids, inputs, reopen } = await setup();
   const before = await reopen();
@@ -89,6 +175,38 @@ it("rolls back replacements on manifest failure and can retry after a sticker di
     await fs.readFile((await reopen()).stickers[0]!.absolutePath, "utf8"),
   ).toBe("new");
 });
+
+it("keeps the revision and undo history when conversion failures target ready or absent stickers", async () => {
+  const { library, packId, ids, reopen } = await setup();
+  const pack = await library.renamePack({ packId, name: "Renamed" });
+  const write = vi.spyOn(fs, "writeFile");
+  await library.recordConversionFailures(packId, [...ids, "absent"]);
+  expect(write).not.toHaveBeenCalled();
+  expect((await reopen()).pack.updatedAt).toBe(pack.updatedAt);
+  const undone = await library.undo({ packId, revision: pack.updatedAt });
+  expect(undone.pack.name).toBe("Commit");
+});
+
+it.each([undefined, "missing", "queued", "downloading"] as const)(
+  "persists a conversion failure from %s only once",
+  async (state) => {
+    const { library, packId, ids, manifest, reopen } = await setup();
+    const record = stickerPackRecordSchema.parse(
+      JSON.parse(await fs.readFile(manifest, "utf8")),
+    );
+    record.stickers[1]!.downloadState = state;
+    record.stickers[2]!.downloadState = "missing";
+    await fs.writeFile(manifest, JSON.stringify(record));
+    const write = vi.spyOn(fs, "writeFile");
+    const targets = [ids[0]!, ids[1]!, "absent"];
+    await library.recordConversionFailures(packId, targets);
+    expect((await reopen()).stickers.map((item) => item.downloadState)).toEqual(
+      ["ready", "failed", "missing"],
+    );
+    await library.recordConversionFailures(packId, targets);
+    expect(write).toHaveBeenCalledTimes(1);
+  },
+);
 
 it("fills only untouched imports and undoes the whole automatic edit in one step", async () => {
   const { library, packId, ids, reopen } = await setup();
@@ -208,6 +326,55 @@ it("redoes multiple changes, rejects stale revisions and clears redo on a new ed
   await edit("🍑");
   expect((await library.getPack(packId)).canRedo).toBe(false);
   await expect(library.redo(await current())).rejects.toThrow(/changed/);
+});
+
+it("skips identical export profiles and keeps folder changes through undo and redo", async () => {
+  const { library, packId, reopen } = await setup();
+  await library.saveExportProfile(packId, { folder: "Draft", numbered: false });
+  await library.renamePack({ packId, name: "Renamed" });
+  const last = await library.renamePack({ packId, name: "Published" });
+  await library.undo({ packId, revision: last.updatedAt });
+  const profile = { folder: "Final", numbered: false };
+  const saved = await library.saveExportProfile(packId, profile);
+  const write = vi.spyOn(fs, "writeFile");
+  const copy = vi.spyOn(fs, "copyFile");
+  const repeat = await library.saveExportProfile(packId, { ...profile });
+  expect(write).not.toHaveBeenCalled();
+  expect(copy).not.toHaveBeenCalled();
+  expect(repeat.pack.updatedAt).toBe(saved.pack.updatedAt);
+  expect((await reopen()).pack.exportProfile).toEqual(profile);
+  const undone = await library.undo({ packId, revision: saved.pack.updatedAt });
+  expect(undone.pack).toMatchObject({ name: "Commit", exportProfile: profile });
+  const redone = await library.redo({
+    packId,
+    revision: undone.pack.updatedAt,
+  });
+  expect(redone.pack).toMatchObject({
+    name: "Renamed",
+    exportProfile: profile,
+  });
+  const final = await library.redo({ packId, revision: redone.pack.updatedAt });
+  expect(final.pack).toMatchObject({
+    name: "Published",
+    exportProfile: profile,
+  });
+});
+
+it("compares queued export profiles against the latest numbering choice", async () => {
+  const { library, packId, reopen } = await setup();
+  const profile = { folder: "Proofs", numbered: false };
+  const initial = await library.saveExportProfile(packId, profile);
+  const numbered = { ...profile, numbered: true };
+  const [changed, repeat, restored] = await Promise.all([
+    library.saveExportProfile(packId, numbered),
+    library.saveExportProfile(packId, { ...numbered }),
+    library.saveExportProfile(packId, profile),
+  ]);
+  expect(changed.pack.exportProfile).toEqual(numbered);
+  expect(changed.pack.updatedAt).not.toBe(initial.pack.updatedAt);
+  expect(repeat.pack.updatedAt).toBe(changed.pack.updatedAt);
+  expect(restored.pack.updatedAt).not.toBe(changed.pack.updatedAt);
+  expect((await reopen()).pack.exportProfile).toEqual(profile);
 });
 
 it("preserves converted files through undo and redo when conversion finishes between edits", async () => {

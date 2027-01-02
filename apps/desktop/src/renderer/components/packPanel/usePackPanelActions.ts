@@ -33,7 +33,6 @@ function usePackActionRunner(packId: string | null) {
 
 function useStickerImportActions(
   runPackAction: PackActionRunner,
-  refreshDetails: PackPanelProps["refreshDetails"],
   setDetails: PackPanelProps["setDetails"],
   refreshPacks: PackPanelProps["refreshPacks"],
   onImported: PackPanelProps["onImported"],
@@ -41,10 +40,7 @@ function useStickerImportActions(
   const convertImportedStickers = useCallback(
     async (importResult: ImportResult, currentPackId: string) => {
       const stickerIds = importResult.imported.map((sticker) => sticker.id);
-      if (stickerIds.length === 0) {
-        await refreshDetails(currentPackId);
-        return;
-      }
+      if (stickerIds.length === 0) return;
       const next = await window.stickerSmith.conversion.convert({
         packId: currentPackId,
         stickerIds,
@@ -53,7 +49,7 @@ function useStickerImportActions(
       onImported?.(next, stickerIds);
       await refreshPacks();
     },
-    [refreshDetails, setDetails, refreshPacks, onImported],
+    [setDetails, refreshPacks, onImported],
   );
 
   const handleImportFiles = useCallback(async () => {
@@ -143,7 +139,6 @@ export function usePackPanelActions({
   const runPackAction = usePackActionRunner(packId);
   const importActions = useStickerImportActions(
     runPackAction,
-    refreshDetails,
     setDetails,
     refreshPacks,
     onImported,
