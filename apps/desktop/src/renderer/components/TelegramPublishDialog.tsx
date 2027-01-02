@@ -38,6 +38,7 @@ type Props = Pick<
   PackPanelProps,
   | "onPublishLocalPack"
   | "onUpdateTelegramPack"
+  | "refreshDetails"
   | "telegramConnected"
   | "onConnect"
 > & {
@@ -66,6 +67,7 @@ function initialLink({ pack }: StickerPackDetails) {
 export function TelegramPublishDialog({
   details,
   refresh,
+  refreshDetails,
   onClose,
   onRevealSticker,
   telegramConnected,
@@ -218,7 +220,7 @@ export function TelegramPublishDialog({
         });
       } else return;
       setReceipt(true);
-      await refresh();
+      if (!tg) await refreshDetails(packId);
     } catch (e) {
       setError(String(e));
       setReview(undefined);

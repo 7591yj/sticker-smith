@@ -27,7 +27,6 @@ import {
   reorderStickers,
   setPackIconSticker,
   slugify,
-  telegramPackHasPendingEdits,
 } from "./helpers";
 import { hydratePackDetails, PackRepository } from "../pack/repository";
 import { TelegramMirrorStore } from "../telegram/mirror/store";
@@ -46,9 +45,14 @@ async function commitOutputs(
 ) {
   const rollback: Array<() => Promise<void>> = [];
   const cleanup: string[] = [];
+  const preparedParents = new Set<string>();
   try {
     for (const { source, target, replace } of changes) {
-      await fs.mkdir(path.dirname(target), { recursive: true });
+      const parent = path.dirname(target);
+      if (!preparedParents.has(parent)) {
+        await fs.mkdir(parent, { recursive: true });
+        preparedParents.add(parent);
+      }
       if (replace && (await pathExists(target))) {
         const backup = `${target}.${randomUUID()}.bak`;
         await fs.copyFile(target, backup, fs.constants.COPYFILE_EXCL);
@@ -106,7 +110,7 @@ export class LibraryService {
       record: StickerPackRecord,
       rootPath: string,
       changes: OutputChange[],
-    ) => Promise<void> | void | false,
+    ) => Promise<void | false> | void | false,
     historyAction?: Edit | UpdateSnapshot | "publication",
     guard?: DraftGuard,
   ) {
@@ -209,6 +213,11 @@ export class LibraryService {
     return this.mutatePackRecord(
       packId,
       (record) => {
+        if (
+          record.exportProfile?.folder === profile.folder &&
+          record.exportProfile.numbered === profile.numbered
+        )
+          return false;
         record.exportProfile = profile;
       },
       (snapshot) => {
@@ -250,6 +259,11 @@ export class LibraryService {
     );
   }
 
+  async getReviewManifest(packId: string) {
+    const { record, rootPath } = await this.repo.readPackRecordById(packId);
+    return hydratePackDetails(record, rootPath);
+  }
+
   // Commit a main-process review plan only if the source still matches the review.
   saveReviewedProject(
     details: StickerPackDetails,
@@ -280,8 +294,16 @@ export class LibraryService {
     );
   }
 
+  async getPackRootPath(packId: string) {
+    const { rootPath } = await this.repo.readPackRecordById(packId);
+    return rootPath;
+  }
   recoveryFolders() {
     return this.repo.recoveryFolders();
+  }
+  async getPackRevision(packId: string) {
+    const { record } = await this.repo.readPackRecordById(packId);
+    return record.updatedAt;
   }
   async listPacks(): Promise<StickerPack[]> {
     return this.repo.listPacks();
@@ -306,17 +328,8 @@ export class LibraryService {
     return this.repo.findPackByTelegramStickerSetId(stickerSetId);
   }
 
-  async getTelegramPacksWithPendingEdits() {
-    const mirrors = (await this.listPacks()).filter((pack) => pack.telegram);
-    const edits = await Promise.all(
-      mirrors.map(async (pack) => {
-        const { record } = await this.repo.readPackRecordById(pack.id);
-        return telegramPackHasPendingEdits(record)
-          ? { packId: record.id, name: record.name }
-          : null;
-      }),
-    );
-    return edits.filter((pack) => pack !== null);
+  getTelegramPacksWithPendingEdits() {
+    return this.repo.getTelegramPacksWithPendingEdits();
   }
 
   async createPack(input: { name: string }): Promise<StickerPack> {
@@ -426,7 +439,8 @@ export class LibraryService {
           filePaths,
           pendingIcon,
         );
-        if (result.imported.length) markTelegramMirrorStale(record);
+        if (!result.imported.length) return false;
+        markTelegramMirrorStale(record);
       },
       undefined,
       guard,
@@ -710,10 +724,18 @@ export class LibraryService {
     if (!stickerIds.length) return;
     return this.mutatePackRecord(packId, (record) => {
       const ids = new Set(stickerIds);
+      let changed = false;
       for (const sticker of record.stickers) {
-        if (ids.has(sticker.id) && sticker.downloadState !== "ready")
-          sticker.downloadState = "failed";
+        if (
+          !ids.has(sticker.id) ||
+          sticker.downloadState === "ready" ||
+          sticker.downloadState === "failed"
+        )
+          continue;
+        sticker.downloadState = "failed";
+        changed = true;
       }
+      if (!changed) return false;
     });
   }
 

@@ -1,5 +1,5 @@
 import type { DownloadState, TelegramPackSummary } from "@sticker-smith/shared";
-import { hydratePackDetails, type PackRepository } from "../../../pack/repository";
+import type { PackRepository } from "../../../pack/repository";
 import { syncTelegramThumbnailFile } from "./thumbnailFile";
 
 export async function updateTelegramMirrorMetadata(
@@ -41,7 +41,6 @@ export async function updateTelegramMirrorMetadata(
       record.telegram.publishedFromLocalPackId = input.publishedFromLocalPackId;
     }
     await repo.writePackRecord(rootPath, record);
-    return hydratePackDetails(record, rootPath);
   });
 }
 
@@ -67,7 +66,6 @@ export async function syncTelegramThumbnail(
       },
     );
     await repo.writePackRecord(rootPath, record);
-    return hydratePackDetails(record, rootPath);
   });
 }
 

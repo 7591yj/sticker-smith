@@ -243,6 +243,34 @@ describe("desktop app state", () => {
     });
   });
 
+  it("keeps the current pack when an import adds no stickers", async () => {
+    const bridge = createBridge({});
+    bridge.stickers.importFiles.mockResolvedValueOnce({
+      imported: [],
+      skipped: ["notes.txt"],
+    });
+    Object.assign(window, { stickerSmith: bridge });
+    const { root } = await renderApp(flushEffects);
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>(".project-link")?.click(),
+    );
+    bridge.packs.get.mockClear();
+    bridge.packs.list.mockClear();
+
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>('[aria-label="Add stickers"]')
+        ?.click(),
+    );
+    expect(bridge.stickers.importFiles).toHaveBeenCalledWith({
+      packId: "pack-1",
+    });
+    expect(bridge.packs.get).not.toHaveBeenCalled();
+    expect(bridge.packs.list).not.toHaveBeenCalled();
+    expect(bridge.conversion.convert).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+  });
+
   it("shows conversion progress and a failure dialog with leaf file names", async () => {
     let conversionListener: ((event: ConversionJobEvent) => void) | null = null;
 

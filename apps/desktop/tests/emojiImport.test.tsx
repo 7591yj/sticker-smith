@@ -1,4 +1,5 @@
-import { act } from "react";
+import { act, useEffect } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   directAgentSchema,
@@ -19,6 +20,9 @@ import {
   importBatch,
   suggestAfterImport,
 } from "../src/renderer/components/emojiReview/importSuggestions";
+import { useImportEmoji } from "../src/renderer/components/emojiReview/useImportEmoji";
+import { useManualEmojiEdit } from "../src/renderer/components/emojiReview/manualEditing";
+import { storeLearning } from "../src/renderer/components/emojiReview/preferences";
 
 beforeEach(() => vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true));
 afterEach(() => {
@@ -64,6 +68,87 @@ it("only opts in explicitly and scopes each fill to successful new untagged conv
   expect(importBatch(details, [])).toBeUndefined();
   storeImportPreference({ source: "off" });
   expect(importBatch(details)).toBeUndefined();
+});
+
+async function runImport(ids?: string[]) {
+  const root = createRoot(document.createElement("div"));
+  const refresh = { refreshDetails: vi.fn(), refreshPacks: vi.fn() };
+  function Queue({ editing }: { editing: boolean }) {
+    useManualEmojiEdit(pack.id, editing);
+    const { enqueue } = useImportEmoji(refresh);
+    useEffect(() => enqueue(details, ids), [enqueue]);
+    return null;
+  }
+  try {
+    await act(async () => root.render(<Queue editing />));
+    expect(window.stickerSmith.packs.get).not.toHaveBeenCalled();
+    await act(async () => root.render(<Queue editing={false} />));
+  } finally {
+    act(() => root.unmount());
+  }
+}
+
+it.each([...directAgentSchema.options, "mcp"] as const)(
+  "rechecks only eligible imports before sending the latest revision to %s",
+  async (source) => {
+    const connection = { connectionId: "client", client: "Test" };
+    storeImportPreference(
+      source === "mcp"
+        ? { source, ...connection }
+        : { source, sharePreviews: true },
+    );
+    const get = vi.fn().mockResolvedValue({
+      pack: { ...pack, updatedAt: "latest" },
+      stickers: [stickers[0], { ...stickers[1], sha256: "b".repeat(64) }],
+    });
+    const ask = vi
+      .fn()
+      .mockResolvedValue(source === "mcp" ? [] : { assignments: [] });
+    vi.stubGlobal("stickerSmith", {
+      packs: { get },
+      stickers: { suggestEmoji: ask, onAutoFillProgress: () => () => {} },
+      review: {
+        state: async () => ({ ...connection, sampling: true }),
+        sampleImport: ask,
+      },
+    });
+    await runImport(["wave", "happy", "broken"]);
+    expect(get).toHaveBeenCalledExactlyOnceWith(pack.id, ["wave", "happy"]);
+    expect(ask).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ revision: "latest", stickerIds: ["wave"] }),
+    );
+  },
+);
+
+it.each([{ ids: undefined }, { ids: stickers.map((s) => s.id) }])(
+  "keeps whole-pack reads for imports covering the pack ($ids)",
+  async ({ ids }) => {
+    storeImportPreference({ source: "codex", sharePreviews: true });
+    const get = vi.fn().mockResolvedValue(details);
+    const suggestEmoji = vi.fn().mockResolvedValue(null);
+    vi.stubGlobal("stickerSmith", {
+      packs: { get },
+      stickers: { suggestEmoji, onAutoFillProgress: () => () => {} },
+    });
+    await runImport(ids);
+    expect(get).toHaveBeenCalledExactlyOnceWith(pack.id);
+    expect(suggestEmoji).toHaveBeenCalledOnce();
+  },
+);
+
+it("keeps current examples from outside the import for local tagging", async () => {
+  const examples = [{ stickerId: "tagged", emojis: ["🤔"] }];
+  storeLearning(pack.id, { enabled: true, examples });
+  storeImportPreference({ source: "local" });
+  const get = vi.fn().mockResolvedValue(details);
+  const personalize = vi.fn().mockResolvedValue({ predictions: [] });
+  vi.stubGlobal("stickerSmith", { packs: { get }, stickers: { personalize } });
+  await runImport(["happy"]);
+  expect(get).toHaveBeenCalledExactlyOnceWith(pack.id);
+  expect(personalize).toHaveBeenCalledExactlyOnceWith(
+    { packId: pack.id, targetIds: ["happy"], examples },
+    "import",
+  );
 });
 
 it.each(directAgentSchema.options)(
@@ -407,3 +492,55 @@ it("holds automatic picks until staged review choices have been saved", async ()
     await act(async () => root.unmount());
   }
 });
+
+it.each([true, false])(
+  "refreshes saved emoji details only while the imported pack is selected (switched away: %s)",
+  async (switched) => {
+    const other = createPack({ id: "other", name: "Other" });
+    let created = false;
+    installStickerSmithMock({
+      getState: async () => createDisconnectedTelegramState(),
+      syncOwnedPacks: vi.fn(),
+      list: async () => (created ? [pack, other] : []),
+      get: async (id) =>
+        id === pack.id ? details : { pack: other, stickers: [] },
+    });
+    const pending = Promise.withResolvers<void>();
+    const fillEmptyEmojis = vi.fn(() => pending.promise);
+    Object.assign(window.stickerSmith, {
+      stickers: {
+        personalize: async () => ({ predictions: results, learned: 0 }),
+        fillEmptyEmojis,
+      },
+    });
+    Object.assign(window.stickerSmith.packs, {
+      createFromFiles: async () => {
+        created = true;
+        return details;
+      },
+    });
+    storeImportPreference({ source: "local" });
+    const { root, container } = await renderApp();
+    const click = async (label: string) => {
+      const button = [...container.querySelectorAll("button")].find((item) =>
+        item.textContent?.startsWith(label),
+      );
+      await act(async () => button!.click());
+    };
+    try {
+      await click("Choose files");
+      expect(fillEmptyEmojis).toHaveBeenCalledOnce();
+      if (switched) await click(other.name);
+      const get = vi.mocked(window.stickerSmith.packs.get).mockClear();
+      const list = vi.mocked(window.stickerSmith.packs.list).mockClear();
+      await act(async () => pending.resolve());
+      expect(fillEmptyEmojis).toHaveBeenCalledOnce();
+      expect(list).toHaveBeenCalledOnce();
+      expect(get).toHaveBeenCalledTimes(switched ? 0 : 1);
+      if (switched) await click(pack.name);
+      expect(get).toHaveBeenCalledExactlyOnceWith(pack.id);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  },
+);

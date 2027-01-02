@@ -88,8 +88,10 @@ export async function predictLocal(
   const script = app.isPackaged
     ? path.join(process.resourcesPath, "personalize.py")
     : path.join(root, "apps/desktop/scripts/personalize.py");
+  const stickerIds = new Set(input.targetIds);
+  for (const { stickerId } of input.examples) stickerIds.add(stickerId);
   const request = await prepareReview(
-    await library.getPack(input.packId),
+    await library.getPack(input.packId, stickerIds),
     input,
   );
   if (!request.targets.length) return null;

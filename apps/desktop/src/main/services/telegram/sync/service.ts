@@ -145,7 +145,7 @@ export class TelegramSyncService {
     publishedFromLocalPackId: string | null,
   ) {
     const error = describeUnsupportedStickerSet(stickerSet);
-    const details = await this.options.mirrorService.upsertStickerSet({
+    const { record } = await this.options.mirrorService.upsertStickerSet({
       stickerSet,
       thumbnailPath: null,
       hasThumbnail: false,
@@ -155,13 +155,18 @@ export class TelegramSyncService {
       lastSyncError: error,
       includeStickers: false,
     });
-    await this.options.mirrorService.markPackSyncState(
-      details.record.id,
-      "unsupported",
-      error,
-    );
-    this.emitPackSyncCompleted(details.record.id, stickerSet.stickerSetId);
-    return details.record.id;
+    if (
+      record.telegram?.syncState !== "unsupported" ||
+      record.telegram.lastSyncError !== error
+    ) {
+      await this.options.mirrorService.markPackSyncState(
+        record.id,
+        "unsupported",
+        error,
+      );
+    }
+    this.emitPackSyncCompleted(record.id, stickerSet.stickerSetId);
+    return record.id;
   }
 
   private async syncEditableStickerSet(

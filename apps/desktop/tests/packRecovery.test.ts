@@ -65,6 +65,18 @@ it("moves deleted packs to the library trash", async () => {
   ).toHaveLength(1);
 });
 
+it("reads the latest pack revision after another library edits the draft", async () => {
+  const { settings, library } = await createTestLibrary();
+  const pack = await library.createPack({ name: "Original" });
+  expect(await library.getPackRevision(pack.id)).toBe(pack.updatedAt);
+  const edited = await new LibraryService(settings).renamePack({
+    packId: pack.id,
+    name: "Edited",
+  });
+  expect(edited.updatedAt).not.toBe(pack.updatedAt);
+  expect(await library.getPackRevision(pack.id)).toBe(edited.updatedAt);
+});
+
 it("refreshes the folder index after a move or a different manifest replaces it", async () => {
   const { library } = await createTestLibrary();
   const first = await library.createPack({ name: "First" });
@@ -80,5 +92,6 @@ it("refreshes the folder index after a move or a different manifest replaces it"
   await expect(
     library.renamePack({ packId: first.id, name: "Wrong" }),
   ).rejects.toThrow(/not found/);
+  await expect(library.getPackRevision(first.id)).rejects.toThrow(/not found/);
   expect((await library.getPack("other")).pack.name).toBe("Other");
 });
