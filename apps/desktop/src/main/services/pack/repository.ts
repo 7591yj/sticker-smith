@@ -480,10 +480,15 @@ export class PackRepository {
   async getConversionSelection(
     packId: string,
     stickerIds: ReadonlySet<string>,
+    { returnSelectedOnly = false } = {},
   ) {
     const { record, rootPath } = await this.readPackRecordById(packId);
     const selected = await this.verifiedSelection(record, rootPath, stickerIds);
-    if (!selected.length) return this.verifiedPackDetails(record, rootPath);
+    if (!selected.length) {
+      if (!returnSelectedOnly)
+        return this.verifiedPackDetails(record, rootPath);
+      return { pack: buildStickerPack(record, rootPath), stickers: selected };
+    }
     return { pack: buildStickerPack(record, rootPath), selected };
   }
 
