@@ -678,6 +678,52 @@ mediaTest(
 );
 
 mediaTest(
+  "rechecks only imported files and fails if a target disappeared",
+  async () => {
+    const { packId, library, converter, choose, file, call, sticker } =
+      await ready();
+    const { pack } = await library.getPack(packId);
+    choose.mockResolvedValue([file, file]);
+    const save = library.recordConversionResults.bind(library);
+    vi.spyOn(library, "recordConversionResults").mockImplementationOnce(
+      async (id, inputs) => {
+        const paths = await save(id, inputs);
+        await library.deleteSticker({
+          packId,
+          stickerId: inputs[0]!.stickerId,
+        });
+        return paths;
+      },
+    );
+    const stat = vi.spyOn(fs, "stat");
+    converter.setEventSink((event) => {
+      if (event.type === "job_finished") stat.mockClear();
+    });
+    const { jobId } = z.object({ jobId: z.string() }).parse(
+      await call("stage_import", {
+        packId,
+        revision: pack.updatedAt,
+        requestId: "partial",
+      }),
+    );
+    await vi.waitFor(
+      async () => {
+        expect(await call("check_job", { jobId })).toMatchObject({
+          status: "failed",
+        });
+      },
+      { timeout: 10000 },
+    );
+    const checked = stat.mock.calls.map(([file]) => file);
+    const { stickers } = await library.getPack(packId);
+    expect(stickers).toHaveLength(2);
+    expect(stickers[1]).toMatchObject({ downloadState: "ready" });
+    expect(checked).toContain(stickers[1]!.absolutePath);
+    expect(checked).not.toContain(sticker.absolutePath);
+  },
+);
+
+mediaTest(
   "imports a batch once, polls conversion, validates locally and publishes only after review",
   async () => {
     const f = await fixture();

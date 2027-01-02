@@ -1,3 +1,5 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -65,7 +67,11 @@ function createSticker(overrides: Partial<StickerItem> = {}): StickerItem {
 }
 
 function renderPackPanelMarkup(details: StickerPackDetails, overrides = {}) {
-  return renderToStaticMarkup(
+  return renderToStaticMarkup(packPanel(details, overrides));
+}
+
+function packPanel(details: StickerPackDetails, overrides = {}) {
+  return (
     <PackPanel
       details={details}
       converting={false}
@@ -80,11 +86,66 @@ function renderPackPanelMarkup(details: StickerPackDetails, overrides = {}) {
       onDownloadTelegramPackMedia={vi.fn(async () => undefined)}
       onUpdateTelegramPack={vi.fn(async () => undefined)}
       {...overrides}
-    />,
+    />
   );
 }
 
 describe("PackPanel", () => {
+  it("refreshes the pack after selected repairs and checks the saved trim", async ({
+    onTestFinished,
+  }) => {
+    const trim = { start: 0.25, end: 0.75 };
+    const details = createDetails({
+      stickers: [
+        createSticker({ trim, absolutePath: "/tmp/clip.webm" }),
+        createSticker({ id: "broken", order: 1, downloadState: "failed" }),
+      ],
+    });
+    const convertSelected = vi
+      .fn<typeof window.stickerSmith.conversion.convertSelected>()
+      .mockResolvedValueOnce([{ id: "broken" }])
+      .mockResolvedValueOnce([{ id: "asset-1", trim }])
+      .mockResolvedValueOnce([{ id: "asset-1" }]);
+    const refreshDetails = vi.fn(async () => details);
+    const refreshPacks = vi.fn(async () => [details.pack]);
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("stickerSmith", { conversion: { convertSelected } });
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    onTestFinished(async () => {
+      await act(async () => root.unmount());
+      vi.unstubAllGlobals();
+    });
+    await act(async () =>
+      root.render(packPanel(details, { refreshDetails, refreshPacks })),
+    );
+    const click = (text: string) =>
+      act(async () => {
+        [...container.querySelectorAll("button")]
+          .find((button) => button.textContent?.includes(text))!
+          .click();
+      });
+    await click("Repair media");
+    expect(convertSelected).toHaveBeenCalledExactlyOnceWith({
+      packId: details.pack.id,
+      stickerIds: ["broken"],
+    });
+    await act(async () =>
+      container.querySelector<HTMLElement>(".still")!.click(),
+    );
+    await click("Reset trim");
+    expect(convertSelected).toHaveBeenLastCalledWith({
+      packId: details.pack.id,
+      stickerIds: ["asset-1"],
+      trim: null,
+    });
+    expect(container.textContent).toContain("Trim failed");
+    await click("Reset trim");
+    expect(container.textContent).not.toContain("Trim failed");
+    expect(refreshDetails).toHaveBeenCalledTimes(3);
+    expect(refreshPacks).toHaveBeenCalledTimes(3);
+  });
+
   it("guides an empty project to file import", () => {
     const markup = renderPackPanelMarkup(createDetails());
 

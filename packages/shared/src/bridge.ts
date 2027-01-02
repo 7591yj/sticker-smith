@@ -28,6 +28,7 @@ import type {
   SetTelegramTdlibParametersInput,
   SetStickerEmojisInput,
   SetManyStickerEmojisInput,
+  StickerItem,
   StickerPack,
   StickerPackDetails,
   SubmitTelegramCodeInput,
@@ -136,6 +137,9 @@ export interface StickerSmithApi {
   };
   conversion: {
     convert: (input: ConvertInput) => Promise<StickerPackDetails>;
+    convertSelected: (
+      input: ConvertInput,
+    ) => Promise<Pick<StickerItem, "id" | "trim">[]>;
     subscribe: (listener: (event: ConversionJobEvent) => void) => () => void;
   };
 }
