@@ -147,7 +147,10 @@ export function createDraftServer(
     ({ packId }) =>
       result(async () => {
         const grant = session.grant(packId);
-        const details = await library.getPack(packId);
+        const details = await library.getPack(
+          packId,
+          grant.access === "selected" ? new Set(grant.stickerIds) : undefined,
+        );
         const { pack } = details;
         const stickers = session.visibleStickers(grant, details);
         return {
@@ -178,7 +181,10 @@ export function createDraftServer(
       !(preview && (grant.access === "suggest" || grant.access === "selected"))
     )
       throw new ToolError("Media permission required in Sticker Smith.");
-    const details = await library.getPack(grant.packId);
+    const details = await library.getPack(
+      grant.packId,
+      new Set(grant.access === "selected" ? grant.stickerIds : [stickerId]),
+    );
     const visible = session.visibleStickers(grant, details);
     if (preview) guard(grant, preview.revision)(details.pack.updatedAt);
     const item = visible.find((s) => s.id === stickerId);
@@ -232,7 +238,10 @@ export function createDraftServer(
           session.check(grant);
         }
         if (grant.access === "selected")
-          session.visibleStickers(grant, await library.getPack(packId));
+          session.visibleStickers(
+            grant,
+            await library.getPack(packId, new Set(grant.stickerIds)),
+          );
         return { content };
       } catch (error) {
         return failure(error);
@@ -259,7 +268,14 @@ export function createDraftServer(
           !(grant.access === "selected" && grant.fillLimit && input.complete)
         )
           throw new ToolError("Provide at least one suggestion.");
-        const details = await library.getPack(packId);
+        const details = await library.getPack(
+          packId,
+          new Set(
+            grant.access === "selected"
+              ? grant.stickerIds
+              : suggestions.map((item) => item.stickerId),
+          ),
+        );
         const visible = session.visibleStickers(grant, details);
         check(details.pack.updatedAt);
         const empty = new Set(
@@ -289,7 +305,7 @@ export function createDraftServer(
     (input) =>
       once("stage_import", input, async (grant, check) => {
         const { packId } = input;
-        const { pack } = await library.getPack(packId);
+        const { pack } = await library.getPack(packId, new Set());
         check(pack.updatedAt);
         if (choosingFiles)
           throw new ToolError("Another import is awaiting file selection.");
@@ -438,7 +454,7 @@ export function createDraftServer(
         "Check title, sticker count, cover and media in Sticker Smith.",
       );
     }
-    check((await library.getPack(input.packId)).pack.updatedAt);
+    check((await library.getPack(input.packId, new Set())).pack.updatedAt);
     return { details, shortName: target.data };
   }
   server.registerTool(

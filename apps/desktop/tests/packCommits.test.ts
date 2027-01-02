@@ -3,8 +3,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { stickerPackRecordSchema } from "@sticker-smith/shared";
 import { expect, it, vi } from "vitest";
-import { LibraryService } from "../src/main/services/library/service";
 import { createTestLibrary } from "./testLibrary";
+import * as backend from "../src/main/services/converter/backendProcess";
+import { ConverterService } from "../src/main/services/converter/service";
+import { LibraryService } from "../src/main/services/library/service";
 
 async function setup() {
   const { library, root, settings } = await createTestLibrary();
@@ -477,10 +479,8 @@ it("checks only requested preview files against the latest manifest", async () =
   await fs.unlink(stickers[2].absolutePath);
 
   const stat = vi.spyOn(fs, "stat");
-  const preview = await library.getPreviewStickers(
-    packId,
-    new Set([ids[0], ids[1], "unknown"]),
-  );
+  const selection = new Set([ids[0], ids[1], "unknown"]);
+  const preview = await library.getPreviewStickers(packId, selection);
   expect(preview).toMatchObject({
     revision: record.updatedAt,
     stickers: [
@@ -488,8 +488,87 @@ it("checks only requested preview files against the latest manifest", async () =
       { id: ids[1], downloadState: "failed" },
     ],
   });
+  const scoped = await library.getPack(packId, selection);
+  expect(scoped.stickers).toEqual(preview.stickers);
+  expect((await library.getPack(packId, new Set())).stickers).toEqual([]);
   expect(stat).not.toHaveBeenCalledWith(stickers[2].absolutePath);
   const full = await library.getPack(packId);
+  expect(scoped.pack).toEqual(full.pack);
   expect(full.stickers.slice(0, 2)).toEqual(preview.stickers);
   expect(full.stickers[2].downloadState).toBe("missing");
+});
+
+it("checks only matched files before conversion and refreshes every result afterward", async () => {
+  const { library, packId, ids, reopen } = await setup();
+  const { stickers } = await reopen();
+  await fs.unlink(stickers[1].absolutePath);
+  const run = vi
+    .spyOn(backend, "runConversionBackendProcess")
+    .mockRejectedValue(Error("Worker exited"));
+  const stat = vi.spyOn(fs, "stat");
+  const converter = new ConverterService(library);
+  converter.setEventSink((event) => {
+    if (event.type !== "job_started") return;
+    expect(stat).toHaveBeenCalledWith(stickers[0].absolutePath);
+    expect(stat).toHaveBeenCalledWith(stickers[2].absolutePath);
+    expect(stat).not.toHaveBeenCalledWith(stickers[1].absolutePath);
+  });
+  const result = await converter.convert({
+    packId,
+    stickerIds: [ids[2], "unknown", ids[0], ids[2]],
+  });
+  expect(
+    run.mock.calls.flatMap(([input]) => input.request.tasks),
+  ).toMatchObject([{ stickerId: ids[0] }, { stickerId: ids[2] }]);
+  expect(result.stickers[1].downloadState).toBe("missing");
+  expect(result).toEqual(await reopen());
+});
+
+it("returns the verified pack and edit history without starting an unmatched job", async () => {
+  const { library, packId, ids } = await setup();
+  await library.renamePack({ packId, name: "Renamed" });
+  const { pack, stickers } = await library.setStickerEmojis({
+    packId,
+    stickerId: ids[0],
+    emojis: ["🐈"],
+  });
+  await library.undo({ packId, revision: pack.updatedAt });
+  await fs.unlink(stickers[1].absolutePath);
+  const converter = new ConverterService(library);
+  const emit = vi.fn();
+  converter.setEventSink(emit);
+  for (const stickerIds of [[], ["unknown"]]) {
+    const result = await converter.convert({ packId, stickerIds });
+    expect(result).toEqual(await library.getPack(packId));
+    expect(result).toMatchObject({
+      canUndo: true,
+      undoLabel: "pack rename",
+      canRedo: true,
+      redoLabel: "emoji edit",
+    });
+    expect(result.stickers[1].downloadState).toBe("missing");
+  }
+  expect(emit).not.toHaveBeenCalled();
+});
+
+it("rechecks selected Telegram media before attempting to preserve its original", async () => {
+  const { library, packId, ids, manifest } = await setup();
+  const record = stickerPackRecordSchema.parse(
+    JSON.parse(await fs.readFile(manifest, "utf8")),
+  );
+  delete record.stickers[0].sourceRelativePath;
+  record.stickers[0].telegram = {
+    stickerId: "remote",
+    fileId: null,
+    fileUniqueId: null,
+    position: 0,
+    baselineStickerHash: null,
+  };
+  await fs.writeFile(manifest, JSON.stringify(record));
+  const { stickers } = await library.getPack(packId);
+  expect(stickers[0].downloadState).toBe("ready");
+  await fs.unlink(stickers[0].absolutePath);
+  await expect(library.getConversionContext(packId, [ids[0]])).rejects.toThrow(
+    "Download the original Telegram media first.",
+  );
 });

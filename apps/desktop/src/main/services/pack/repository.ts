@@ -468,21 +468,49 @@ export class PackRepository {
     return Array.from(pending, ([packId, name]) => ({ packId, name }));
   }
 
-  async getPack(packId: string): Promise<StickerPackDetails> {
+  async getPack(packId: string, stickerIds?: ReadonlySet<string>) {
     const { record, rootPath } = await this.readPackRecordById(packId);
+    if (!stickerIds) return this.verifiedPackDetails(record, rootPath);
+    const stickers = await this.verifiedSelection(record, rootPath, stickerIds);
+    return { pack: buildStickerPack(record, rootPath), stickers };
+  }
+
+  private async verifiedPackDetails(
+    record: StickerPackRecord,
+    rootPath: string,
+  ) {
     const details = hydratePackDetails(record, rootPath);
     await this.verifyStickerFiles(details.stickers);
     return details;
   }
 
+  async getConversionSelection(
+    packId: string,
+    stickerIds: ReadonlySet<string>,
+  ) {
+    const { record, rootPath } = await this.readPackRecordById(packId);
+    const selected = await this.verifiedSelection(record, rootPath, stickerIds);
+    if (!selected.length) return this.verifiedPackDetails(record, rootPath);
+    return { pack: buildStickerPack(record, rootPath), selected };
+  }
+
   async getPreviewStickers(packId: string, stickerIds: ReadonlySet<string>) {
     const { record, rootPath } = await this.readPackRecordById(packId);
+    const stickers = await this.verifiedSelection(record, rootPath, stickerIds);
+    return { revision: record.updatedAt, stickers };
+  }
+
+  private async verifiedSelection(
+    record: StickerPackRecord,
+    rootPath: string,
+    stickerIds: ReadonlySet<string>,
+  ) {
     const stickers = hydrateStickers(
       record.stickers.filter((item) => stickerIds.has(item.id)),
       rootPath,
     );
     await this.verifyStickerFiles(stickers);
-    return { revision: record.updatedAt, stickers };
+    return stickers;
   }
 
   private async verifyStickerFiles(stickers: StickerItem[]) {

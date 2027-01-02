@@ -276,11 +276,14 @@ it("revocation during the file picker cancels the import without disclosing path
   expect((await library.getPack(packId)).stickers).toEqual([]);
 });
 
-async function ready() {
+async function ready(count = 1) {
   const f = await fixture();
   const file = f.generate("sample.webm", "-t", "0.2", "-c:v", "libvpx-vp9");
   const { packId } = f;
-  const { imported } = await f.library.importFiles(packId, [file]);
+  const { imported } = await f.library.importFiles(
+    packId,
+    Array.from({ length: count }, () => file),
+  );
   const stickerIds = imported.map((s) => s.id);
   const details = await f.converter.convert({ packId, stickerIds });
   f.share();
@@ -294,6 +297,52 @@ async function ready() {
   });
   return { ...f, file, sticker: details.stickers[0]! };
 }
+
+mediaTest(
+  "skips sticker stats for the import picker and final validation revision check",
+  async () => {
+    const { packId, library, call, choose } = await ready(3);
+    const { pack, stickers } = await library.getPack(packId);
+    const revision = pack.updatedAt;
+    const stat = vi.spyOn(fs, "stat");
+    const mediaStats = () =>
+      stickers.map(
+        (item) =>
+          stat.mock.calls.filter(([file]) => file === item.absolutePath).length,
+      );
+
+    await expect(
+      call("stage_import", { packId, revision, requestId: "cancel" }),
+    ).rejects.toThrow("No files selected");
+    expect(choose).toHaveBeenCalledWith(pack.name);
+    expect.soft(mediaStats()).toEqual([0, 0, 0]);
+
+    stat.mockClear();
+    await expect(
+      call("validate_draft", { packId, revision, shortName: "sample_pack" }),
+    ).resolves.toMatchObject({ valid: true });
+    expect(mediaStats()).toEqual([2, 2, 2]);
+  },
+);
+
+mediaTest("rejects stale validation and import requests", async () => {
+  const { packId, library, call, choose } = await ready();
+  const revision = (await library.getPack(packId)).pack.updatedAt;
+  const read = library.getPack.bind(library);
+  vi.spyOn(library, "getPack").mockImplementationOnce(async (...args) => {
+    const details = await read(...args);
+    await library.renamePack({ packId, name: "Desktop" });
+    return details;
+  });
+
+  await expect(
+    call("validate_draft", { packId, revision, shortName: "sample_pack" }),
+  ).rejects.toThrow("Draft changed");
+  await expect(
+    call("stage_import", { packId, revision, requestId: "stale" }),
+  ).rejects.toThrow("Draft changed");
+  expect(choose).not.toHaveBeenCalled();
+});
 
 mediaTest(
   "prepares offline and sends only the reviewed bytes once, even after a lost response and restart",
@@ -778,6 +827,74 @@ it("accepts only current untagged proposals and clears them when access changes"
 });
 
 mediaTest(
+  "checks proposed sticker files or the full shared selection through completion",
+  async () => {
+    const { library, packId, session, call, share, generate, converter } =
+      await fixture();
+    const file = generate("asset.webm", "-t", "0.2", "-c:v", "libvpx-vp9");
+    const { imported } = await library.importFiles(packId, [file, file, file]);
+    const { pack, stickers } = await converter.convert({
+      packId,
+      stickerIds: imported.map((item) => item.id),
+    });
+    const [, target, other] = stickers;
+    const revision = pack.updatedAt;
+    const propose = (requestId: string, ids: string[], complete = false) =>
+      call("suggest_emojis", {
+        packId,
+        revision,
+        requestId,
+        suggestions: ids.map((stickerId) => ({ stickerId, emojis: ["😃"] })),
+        complete,
+      });
+    const stat = vi.spyOn(fs, "stat");
+    const checkStats = (expected: number[]) => {
+      const counts = stickers.map(
+        (item) =>
+          stat.mock.calls.filter(([file]) => file === item.absolutePath).length,
+      );
+      expect.soft(counts).toEqual(expected);
+      stat.mockClear();
+    };
+
+    share("suggest");
+    await call("inspect_project", { packId });
+    checkStats([1, 1, 1]);
+    await propose("project", [target.id]);
+    checkStats([0, 1, 0]);
+    await expect(propose("unknown", [target.id, "unknown"])).rejects.toThrow(
+      /untagged/,
+    );
+    checkStats([0, 1, 0]);
+
+    share("none");
+    session.setAccess({
+      packId,
+      revision,
+      access: "selected",
+      stickerIds: [other.id, target.id],
+      fillLimit: 1,
+    });
+    expect(await call("inspect_project", { packId })).toMatchObject({
+      stickers: [
+        { stickerId: target.id, order: 0 },
+        { stickerId: other.id, order: 1 },
+      ],
+    });
+    checkStats([0, 1, 1]);
+    await propose("selection", [target.id]);
+    checkStats([0, 1, 1]);
+    await fs.appendFile(other.absolutePath, "changed");
+    await expect(propose("complete", [], true)).rejects.toThrow(
+      /Selection expired/,
+    );
+    checkStats([0, 1, 1]);
+    expect(session.shared(packId)).toBe(false);
+    expect(session.state().emojiSuggestions).toEqual([]);
+  },
+);
+
+mediaTest(
   "returns native PNG frames only with media access and the original hash",
   async () => {
     const { packId, library, share, sticker, client } = await ready();
@@ -821,6 +938,69 @@ mediaTest(
     expect(png.readUInt32BE(20)).toBe(256);
     await fs.writeFile(sticker.absolutePath, "changed");
     expect((await preview()).isError).toBe(true);
+  },
+);
+
+mediaTest(
+  "checks only requested media or the whole shared selection through the final preview",
+  async () => {
+    const {
+      library,
+      packId,
+      session,
+      client,
+      call,
+      generate,
+      converter,
+      share,
+    } = await fixture();
+    const file = generate("asset.webm", "-t", "0.2", "-c:v", "libvpx-vp9");
+    const { imported } = await library.importFiles(packId, [file, file, file]);
+    const { pack, stickers } = await converter.convert({
+      packId,
+      stickerIds: imported.map((item) => item.id),
+    });
+    const [target, other, hidden] = stickers;
+    const revision = pack.updatedAt;
+    const preview = (id: string) =>
+      client.callTool({
+        name: "preview_stickers",
+        arguments: { packId, revision, stickerIds: [id] },
+      });
+    const stat = vi.spyOn(fs, "stat");
+
+    share("media");
+    expect(
+      await call("read_media", { packId, stickerId: target.id }),
+    ).toMatchObject({
+      mimeType: "video/webm",
+    });
+    share("suggest");
+    expect((await preview(target.id)).content).toHaveLength(2);
+    expect(stat).not.toHaveBeenCalledWith(other.absolutePath);
+
+    share("none");
+    session.setAccess({
+      packId,
+      revision,
+      access: "selected",
+      stickerIds: [target.id, other.id],
+    });
+    expect((await preview(hidden.id)).isError).toBe(true);
+    expect(session.shared(packId)).toBe(true);
+    const read = library.getPack.bind(library);
+    vi.spyOn(library, "getPack").mockImplementationOnce(async (...args) => {
+      const details = await read(...args);
+      await fs.appendFile(other.absolutePath, "changed");
+      return details;
+    });
+    const rejected = await preview(target.id);
+    expect(rejected.isError).toBe(true);
+    expect(rejected.content).toEqual([
+      expect.objectContaining({ type: "text" }),
+    ]);
+    expect(session.shared(packId)).toBe(false);
+    expect(stat).not.toHaveBeenCalledWith(hidden.absolutePath);
   },
 );
 

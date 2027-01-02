@@ -143,6 +143,29 @@ describe("ipc", () => {
     });
   });
 
+  it("validates optional sticker selections before reading the pack", async () => {
+    registerIpc();
+    const get = hoisted.registeredHandlers.get("packs.get")!;
+    const packId = "draft";
+    const stickerIds = Array.from({ length: 121 }, (_, i) => String(i));
+    await get({}, { packId });
+    await get({}, { packId, stickerIds });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      for (const invalid of [[], [""], [1], "id"]) {
+        await expect(
+          get({}, { packId, stickerIds: invalid }),
+        ).rejects.toThrow();
+      }
+    } finally {
+      log.mockRestore();
+    }
+    expect(hoisted.libraryService.getPack.mock.calls).toEqual([
+      [packId, undefined],
+      [packId, new Set(stickerIds)],
+    ]);
+  });
+
   it("isolates manual emoji review from import jobs and cancellation", async () => {
     registerIpc();
     const local = hoisted.registeredHandlers.get("stickers.personalize")!;

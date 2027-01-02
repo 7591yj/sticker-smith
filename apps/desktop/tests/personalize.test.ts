@@ -24,6 +24,26 @@ it("keeps media paths out of IPC and skips the pack read without weights", async
   expect(getPack).not.toHaveBeenCalled();
 });
 
+it("reads only the union of prediction targets and training examples", async () => {
+  const { library } = await createTestLibrary();
+  const { id: packId } = await library.createPack({ name: "Pack" });
+  vi.stubEnv("STICKER_SMITH_EMOJI_MODEL", process.execPath);
+  const getPack = vi.spyOn(library, "getPack");
+  const result = await createPersonalizer(library)({
+    packId,
+    targetIds: ["target", "both"],
+    examples: [
+      { stickerId: "example", emojis: ["👍"] },
+      { stickerId: "both", emojis: ["😂"] },
+    ],
+  });
+  expect(result).toBeNull();
+  expect(getPack).toHaveBeenCalledExactlyOnceWith(
+    packId,
+    new Set(["target", "both", "example"]),
+  );
+});
+
 it("checks file locations, readiness and current tags before using examples or targets", async () => {
   const { root, library } = await createTestLibrary();
   const pack = await library.createPack({ name: "Pack" });

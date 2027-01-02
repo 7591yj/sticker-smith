@@ -52,7 +52,7 @@ export async function suggestEmoji(
   strict = false,
 ) {
   const { packId, limit } = input;
-  const details = await library.getPack(packId);
+  const details = await library.getPack(packId, new Set(input.stickerIds));
   const targets = selection(input, details, signal);
   const result: AutoFillResult = {
     packId,

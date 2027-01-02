@@ -755,8 +755,20 @@ mediaTest(
 );
 
 it("unlocks an interrupted first upload only after confirming the link is unused", async () => {
-  const { library, settings } = await createTestLibrary();
+  const { library, settings, root } = await createTestLibrary();
   const { id: packId } = await library.createPack({ name: "Sample" });
+  const files = ["one.webm", "two.webm"].map((name) => path.join(root, name));
+  for (const file of files) await fs.writeFile(file, "fixture");
+  const { imported } = await library.importFiles(packId, files);
+  await library.recordConversionResults(
+    packId,
+    imported.map(({ id }, index) => ({
+      stickerId: id,
+      mode: "sticker",
+      stagedPath: files[index]!,
+      sizeBytes: 7,
+    })),
+  );
   const { mutations, client } = fakeSession(settings, library);
   const pending = {
     accountId: 42,
@@ -789,8 +801,14 @@ it("unlocks an interrupted first upload only after confirming the link is unused
   expect(available).not.toHaveBeenCalled();
   await expect(unlockUnsentDraft(mutations, input)).rejects.toThrow(/offline/);
   expect((await library.getPack(packId)).pack.publication).toEqual(pending);
+  const stat = vi.spyOn(fs, "stat");
   await unlockUnsentDraft(mutations, input);
-  expect((await library.getPack(packId)).pack.publication).toBeUndefined();
+  expect(
+    stat.mock.calls.filter(([file]) => String(file).endsWith(".webm")),
+  ).toHaveLength(0);
+  const unlocked = await reopened.getPack(packId);
+  expect(unlocked.pack.publication).toBeUndefined();
+  expect(unlocked.stickers).toEqual(saved.stickers);
   await reopened.renamePack({ packId, name: "Changed" });
   expect(create).not.toHaveBeenCalled();
   await expect(unlockUnsentDraft(mutations, input)).rejects.toThrow(

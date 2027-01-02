@@ -82,7 +82,7 @@ export interface StickerSmithApi {
     createFromDirectory: () => Promise<StickerPackDetails | null>;
     rename: (input: { packId: string; name: string }) => Promise<StickerPack>;
     delete: (input: { packId: string }) => Promise<void>;
-    get: (packId: string) => Promise<StickerPackDetails>;
+    get: (packId: string, stickerIds?: string[]) => Promise<StickerPackDetails>;
     setTelegramTitle: (
       input: TelegramTitleInput,
     ) => Promise<StickerPackDetails>;
